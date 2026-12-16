@@ -1,0 +1,79 @@
+name: Build PadIsland (Rootless .deb)
+
+on:
+  push:
+    branches: [ "main", "master" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-rootless:
+    name: Build iOS 15+ Rootless DEB
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Install Build Tools (ldid, dpkg, xz)
+        run: |
+          brew install ldid dpkg xz
+
+      - name: Setup Theos & Patched iOS SDK
+        env:
+          THEOS_DIR: ${{ runner.temp }}/theos
+        run: |
+          echo "THEOS=$THEOS_DIR" >> "$GITHUB_ENV"
+          git clone --recursive --depth=1 https://github.com/theos/theos.git "$THEOS_DIR"
+          mkdir -p "$THEOS_DIR/sdks"
+
+          SDK_URL="https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz"
+          if ! curl -fsSL "$SDK_URL" -o "$THEOS_DIR/sdks/sdk.tar.xz"; then
+            echo "Direct iPhoneOS16.5 SDK URL unavailable, querying latest release..."
+            SDK_URL=$(curl -fsSL https://api.github.com/repos/theos/sdks/releases/latest \
+              | python3 -c "import sys, json; assets = json.load(sys.stdin).get('assets', []); matches = [a['browser_download_url'] for a in assets if a['name'].startswith('iPhoneOS16.') and a['name'].endswith('.sdk.tar.xz')] or [a['browser_download_url'] for a in assets if a['name'].startswith('iPhoneOS15.') and a['name'].endswith('.sdk.tar.xz')]; print(matches[0])")
+            curl -fsSL "$SDK_URL" -o "$THEOS_DIR/sdks/sdk.tar.xz"
+          fi
+
+          tar -xf "$THEOS_DIR/sdks/sdk.tar.xz" -C "$THEOS_DIR/sdks/"
+          rm -f "$THEOS_DIR/sdks/sdk.tar.xz"
+          ls -la "$THEOS_DIR/sdks"
+
+      - name: Build Rootless Package (.deb)
+        run: |
+          make clean
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+
+      - name: Verify DEB Structure
+        run: |
+          DEB_FILE=$(ls -1 packages/*.deb | head -n 1)
+          echo "Built package: $DEB_FILE"
+          dpkg-deb -I "$DEB_FILE"
+          echo "---- Package Contents ----"
+          CONTENTS=$(dpkg-deb -c "$DEB_FILE")
+          echo "$CONTENTS"
+
+          echo "$CONTENTS" | grep -q "var/jb/Library/MobileSubstrate/DynamicLibraries/PadIsland.dylib"
+          echo "$CONTENTS" | grep -q "var/jb/Library/MobileSubstrate/DynamicLibraries/PadIsland.plist"
+          echo "$CONTENTS" | grep -q "var/jb/Library/PreferenceBundles/PadIslandPrefs.bundle"
+          echo "$CONTENTS" | grep -q "var/jb/Library/PreferenceLoader/Preferences/PadIslandPrefs.plist"
+          echo "All required rootless paths verified!"
+
+      - name: Upload DEB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PadIsland-rootless-deb
+          path: packages/*.deb
+          if-no-files-found: error
+
+      - name: Create GitHub Release (on Tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: packages/*.deb
+          generate_release_notes: true
