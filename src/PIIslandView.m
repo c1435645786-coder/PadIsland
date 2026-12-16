@@ -11,10 +11,15 @@
 @property (nonatomic, strong) UIView *shadowView;
 @property (nonatomic, strong) UIView *clipContainer;
 
-// Idle 待机视图（固定设计尺寸，避免外框缩放挤压）
+// Idle 待机监控微胶囊视图（支持网速+内存双列 / 上下行网速 / 仅内存 / 极简时钟）
 @property (nonatomic, strong) UIView *idleContainer;
-@property (nonatomic, strong) UIImageView *idleIconView;
-@property (nonatomic, strong) UILabel *idleLabel;
+@property (nonatomic, strong) UIImageView *idleLeftIconView;
+@property (nonatomic, strong) UILabel *idleLeftLabel;
+@property (nonatomic, strong) UILabel *idleDotLabel;
+@property (nonatomic, strong) UIImageView *idleRightIconView;
+@property (nonatomic, strong) UILabel *idleRightLabel;
+@property (nonatomic, copy) NSString *cachedClockText;
+@property (nonatomic, strong, nullable) PISystemMetrics *cachedMetrics;
 
 // Compact 紧凑播放视图
 @property (nonatomic, strong) UIView *compactContainer;
@@ -64,6 +69,8 @@
         _state = PIIslandStateHidden;
         _lastContainerWidth = 768.0;
         _tapToExpand = YES;
+        _idleDisplayMode = 0;
+        _cachedClockText = @"00:00";
         _accentColor = [UIColor colorWithRed:0.93 green:0.95 blue:0.98 alpha:1.0];
 
         self.backgroundColor = [UIColor clearColor];
@@ -117,22 +124,40 @@
     _clipContainer.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.14].CGColor;
     [self addSubview:_clipContainer];
 
-    // Idle 待机微胶囊
+    // Idle 待机微胶囊（网速 + 剩余内存双列或单列监控）
     _idleContainer = [[UIView alloc] init];
     _idleContainer.userInteractionEnabled = NO;
     [_clipContainer addSubview:_idleContainer];
 
-    UIImageSymbolConfiguration *idleSymCfg = [UIImageSymbolConfiguration configurationWithPointSize:11 weight:UIImageSymbolWeightSemibold];
-    _idleIconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"music.note" withConfiguration:idleSymCfg]];
-    _idleIconView.tintColor = [UIColor colorWithWhite:0.55 alpha:1.0];
-    _idleIconView.contentMode = UIViewContentModeScaleAspectFit;
-    [_idleContainer addSubview:_idleIconView];
+    UIImageSymbolConfiguration *idleSymCfg = [UIImageSymbolConfiguration configurationWithPointSize:11.5 weight:UIImageSymbolWeightSemibold];
+    _idleLeftIconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"arrow.down.circle.fill" withConfiguration:idleSymCfg]];
+    _idleLeftIconView.tintColor = [UIColor colorWithRed:0.32 green:0.74 blue:1.00 alpha:1.0];
+    _idleLeftIconView.contentMode = UIViewContentModeScaleAspectFit;
+    [_idleContainer addSubview:_idleLeftIconView];
 
-    _idleLabel = [[UILabel alloc] init];
-    _idleLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.5 weight:UIFontWeightMedium];
-    _idleLabel.textColor = [UIColor colorWithWhite:0.74 alpha:1.0];
-    _idleLabel.text = @"PadIsland";
-    [_idleContainer addSubview:_idleLabel];
+    _idleLeftLabel = [[UILabel alloc] init];
+    _idleLeftLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.5 weight:UIFontWeightSemibold];
+    _idleLeftLabel.textColor = [UIColor colorWithWhite:0.94 alpha:1.0];
+    _idleLeftLabel.text = @"0K/s";
+    [_idleContainer addSubview:_idleLeftLabel];
+
+    _idleDotLabel = [[UILabel alloc] init];
+    _idleDotLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightBold];
+    _idleDotLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.32];
+    _idleDotLabel.textAlignment = NSTextAlignmentCenter;
+    _idleDotLabel.text = @"·";
+    [_idleContainer addSubview:_idleDotLabel];
+
+    _idleRightIconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"memorychip" withConfiguration:idleSymCfg]];
+    _idleRightIconView.tintColor = [UIColor colorWithRed:0.26 green:0.88 blue:0.58 alpha:1.0];
+    _idleRightIconView.contentMode = UIViewContentModeScaleAspectFit;
+    [_idleContainer addSubview:_idleRightIconView];
+
+    _idleRightLabel = [[UILabel alloc] init];
+    _idleRightLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.5 weight:UIFontWeightSemibold];
+    _idleRightLabel.textColor = [UIColor colorWithWhite:0.92 alpha:1.0];
+    _idleRightLabel.text = @"--M";
+    [_idleContainer addSubview:_idleRightLabel];
 
     // Compact 紧凑胶囊
     _compactContainer = [[UIView alloc] init];
@@ -341,8 +366,19 @@
     switch (state) {
         case PIIslandStateHidden:
             return CGSizeMake(96.0, 22.0);
-        case PIIslandStateIdle:
-            return CGSizeMake(126.0, 28.0);
+        case PIIslandStateIdle: {
+            switch (self.idleDisplayMode) {
+                case 0: // 实时网速 + 剩余内存
+                    return CGSizeMake(196.0, 30.0);
+                case 1: // 上下行实时网速
+                    return CGSizeMake(190.0, 30.0);
+                case 2: // 仅剩余内存
+                    return CGSizeMake(126.0, 30.0);
+                case 3: // 极简时钟
+                default:
+                    return CGSizeMake(108.0, 30.0);
+            }
+        }
         case PIIslandStateCompact: {
             CGFloat width = MIN(262.0, MAX(200.0, cw - 40.0));
             return CGSizeMake(width, 38.0);
@@ -364,7 +400,7 @@
         case PIIslandStateHidden:
             return 11.0;
         case PIIslandStateIdle:
-            return 14.0;
+            return 15.0;
         case PIIslandStateCompact:
             return 19.0;
         case PIIslandStateExpanded:
@@ -379,16 +415,38 @@
         _lastContainerWidth = containerWidth;
     }
 
-    // 1. Idle 固定按待机目标尺寸排版
+    // 1. Idle 固定按当前待机模式目标尺寸排版（数值变化时外框纹丝不动，杜绝抖动）
     CGSize idleSz = [self preferredSizeForState:PIIslandStateIdle containerWidth:_lastContainerWidth];
     _idleContainer.bounds = CGRectMake(0, 0, idleSz.width, idleSz.height);
-    CGSize labelSize = [_idleLabel sizeThatFits:CGSizeMake(idleSz.width - 36, idleSz.height)];
-    CGFloat iconW = 12.0;
-    CGFloat gap = 5.0;
-    CGFloat totalIdleW = iconW + gap + labelSize.width;
-    CGFloat startX = (idleSz.width - totalIdleW) * 0.5;
-    _idleIconView.frame = CGRectMake(startX, (idleSz.height - 12.0) * 0.5, iconW, 12.0);
-    _idleLabel.frame = CGRectMake(startX + iconW + gap, (idleSz.height - labelSize.height) * 0.5, labelSize.width, labelSize.height);
+    BOOL dualColumn = (self.idleDisplayMode == 0 || self.idleDisplayMode == 1);
+    _idleDotLabel.hidden = !dualColumn;
+    _idleRightIconView.hidden = !dualColumn;
+    _idleRightLabel.hidden = !dualColumn;
+
+    CGFloat idleIconSz = 13.0;
+    CGFloat idleGap = 4.5;
+    if (dualColumn) {
+        CGSize leftTxtSz = [_idleLeftLabel sizeThatFits:CGSizeMake(78.0, idleSz.height)];
+        CGSize rightTxtSz = [_idleRightLabel sizeThatFits:CGSizeMake(78.0, idleSz.height)];
+        CGFloat dotW = 12.0;
+        CGFloat leftGroupW = idleIconSz + idleGap + leftTxtSz.width;
+        CGFloat rightGroupW = idleIconSz + idleGap + rightTxtSz.width;
+        CGFloat totalW = leftGroupW + dotW + rightGroupW;
+        CGFloat startX = (idleSz.width - totalW) * 0.5;
+
+        _idleLeftIconView.frame = CGRectMake(startX, (idleSz.height - idleIconSz) * 0.5, idleIconSz, idleIconSz);
+        _idleLeftLabel.frame = CGRectMake(startX + idleIconSz + idleGap, (idleSz.height - leftTxtSz.height) * 0.5, leftTxtSz.width, leftTxtSz.height);
+        _idleDotLabel.frame = CGRectMake(startX + leftGroupW, (idleSz.height - 16.0) * 0.5, dotW, 16.0);
+        CGFloat rightStartX = startX + leftGroupW + dotW;
+        _idleRightIconView.frame = CGRectMake(rightStartX, (idleSz.height - idleIconSz) * 0.5, idleIconSz, idleIconSz);
+        _idleRightLabel.frame = CGRectMake(rightStartX + idleIconSz + idleGap, (idleSz.height - rightTxtSz.height) * 0.5, rightTxtSz.width, rightTxtSz.height);
+    } else {
+        CGSize leftTxtSz = [_idleLeftLabel sizeThatFits:CGSizeMake(idleSz.width - 30.0, idleSz.height)];
+        CGFloat totalW = idleIconSz + idleGap + leftTxtSz.width;
+        CGFloat startX = (idleSz.width - totalW) * 0.5;
+        _idleLeftIconView.frame = CGRectMake(startX, (idleSz.height - idleIconSz) * 0.5, idleIconSz, idleIconSz);
+        _idleLeftLabel.frame = CGRectMake(startX + idleIconSz + idleGap, (idleSz.height - leftTxtSz.height) * 0.5, leftTxtSz.width, leftTxtSz.height);
+    }
 
     // 2. Compact 固定按紧凑胶囊目标尺寸排版（绝不在变形时被压扁或错位）
     CGSize compactSz = [self preferredSizeForState:PIIslandStateCompact containerWidth:_lastContainerWidth];
@@ -724,10 +782,63 @@
     [self layoutProgressBarAnimated:NO];
 }
 
+- (void)setIdleDisplayMode:(NSInteger)idleDisplayMode {
+    if (_idleDisplayMode == idleDisplayMode) return;
+    _idleDisplayMode = idleDisplayMode;
+    [self refreshIdleDisplayContent];
+}
+
+- (void)refreshIdleDisplayContent {
+    UIImageSymbolConfiguration *symCfg = [UIImageSymbolConfiguration configurationWithPointSize:11.5 weight:UIImageSymbolWeightSemibold];
+    PISystemMetrics *m = self.cachedMetrics;
+
+    if (self.idleDisplayMode == 0) {
+        // 模式 0：下行实时网速 + 剩余内存
+        _idleLeftIconView.image = [UIImage systemImageNamed:@"arrow.down.circle.fill" withConfiguration:symCfg];
+        _idleLeftIconView.tintColor = [UIColor colorWithRed:0.32 green:0.74 blue:1.00 alpha:1.0];
+        _idleLeftLabel.text = m ? [m formattedDownloadSpeed] : @"0K/s";
+
+        _idleRightIconView.image = [UIImage systemImageNamed:@"memorychip" withConfiguration:symCfg];
+        _idleRightIconView.tintColor = m ? [m memoryStatusColor] : [UIColor colorWithRed:0.26 green:0.88 blue:0.58 alpha:1.0];
+        _idleRightLabel.text = m ? [m formattedAvailableMemory] : @"--M";
+    } else if (self.idleDisplayMode == 1) {
+        // 模式 1：下行 + 上行网速
+        _idleLeftIconView.image = [UIImage systemImageNamed:@"arrow.down" withConfiguration:symCfg];
+        _idleLeftIconView.tintColor = [UIColor colorWithRed:0.32 green:0.74 blue:1.00 alpha:1.0];
+        _idleLeftLabel.text = m ? [m formattedDownloadSpeed] : @"0K/s";
+
+        _idleRightIconView.image = [UIImage systemImageNamed:@"arrow.up" withConfiguration:symCfg];
+        _idleRightIconView.tintColor = [UIColor colorWithRed:0.26 green:0.88 blue:0.58 alpha:1.0];
+        _idleRightLabel.text = m ? [m formattedUploadSpeed] : @"0K/s";
+    } else if (self.idleDisplayMode == 2) {
+        // 模式 2：仅剩余内存
+        _idleLeftIconView.image = [UIImage systemImageNamed:@"memorychip" withConfiguration:symCfg];
+        _idleLeftIconView.tintColor = m ? [m memoryStatusColor] : [UIColor colorWithRed:0.26 green:0.88 blue:0.58 alpha:1.0];
+        _idleLeftLabel.text = m ? [NSString stringWithFormat:@"余 %@", [m formattedAvailableMemory]] : @"余 --M";
+    } else {
+        // 模式 3：极简时钟
+        _idleLeftIconView.image = [UIImage systemImageNamed:@"clock.fill" withConfiguration:symCfg];
+        _idleLeftIconView.tintColor = [UIColor colorWithWhite:0.65 alpha:1.0];
+        _idleLeftLabel.text = self.cachedClockText.length > 0 ? self.cachedClockText : @"00:00";
+    }
+
+    [self layoutFixedInternalSubtreesForContainerWidth:_lastContainerWidth];
+    [self setNeedsLayout];
+}
+
 - (void)updateIdleClockText:(NSString *)clockText {
     if (clockText.length > 0) {
-        _idleLabel.text = clockText;
-        [self setNeedsLayout];
+        self.cachedClockText = clockText;
+        if (self.idleDisplayMode == 3) {
+            [self refreshIdleDisplayContent];
+        }
+    }
+}
+
+- (void)updateIdleSystemMetrics:(PISystemMetrics *)metrics {
+    self.cachedMetrics = metrics;
+    if (self.idleDisplayMode != 3) {
+        [self refreshIdleDisplayContent];
     }
 }
 
@@ -786,7 +897,7 @@
     } else if (self.state == PIIslandStateIdle) {
         [self triggerHapticLight];
         [self pulseJellyBounce];
-        [self.delegate islandViewDidTapPlayPause:self];
+        [self.delegate islandViewDidTapIdle:self];
     } else if (self.state == PIIslandStateExpanded) {
         [self.delegate islandViewDidInteract:self];
     }
@@ -802,6 +913,10 @@
         } else {
             [self.delegate islandViewDidRequestExpand:self];
         }
+    } else if (self.state == PIIslandStateIdle) {
+        [self triggerHapticLight];
+        [self pulseJellyBounce];
+        [self.delegate islandViewDidLongPressIdle:self];
     }
 }
 

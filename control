@@ -1,8 +1,8 @@
 Package: com.padisland.tweak
 Name: PadIsland
-Version: 1.1.0
+Version: 1.2.0
 Architecture: iphoneos-arm64
-Description: 专为 iPadOS 15 无根越狱打造的灵动岛与后台一键清理插件，支持液态果冻弹簧动效、媒体控制、可拖拽进度条、多任务毛玻璃一键清理与自动返回桌面。
+Description: 专为 iPadOS 15 无根越狱打造的灵动岛、待机网速内存监控与后台一键清理插件，支持液态果冻弹簧动效、媒体控制、实时网速与剩余内存微胶囊、点击一键释放后台。
 Maintainer: PadIsland
 Author: PadIsland
 Section: Tweaks

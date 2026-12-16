@@ -22,6 +22,8 @@ NSString * const kPIPrefsDidChangeLocalNotification = @"PIPreferencesDidChangeLo
 @property (nonatomic, assign, readwrite) BOOL cleanerKeepNowPlaying;
 @property (nonatomic, assign, readwrite) BOOL cleanerReturnHome;
 @property (nonatomic, assign, readwrite) NSInteger cleanerButtonPosition;
+@property (nonatomic, assign, readwrite) NSInteger idleDisplayMode;
+@property (nonatomic, assign, readwrite) BOOL idleTapToClean;
 @end
 
 static void PIPrefsDarwinReloadCallback(CFNotificationCenterRef center,
@@ -110,7 +112,7 @@ static void PIPrefsDarwinReloadCallback(CFNotificationCenterRef center,
     CFPreferencesAppSynchronize((__bridge CFStringRef)kPIPrefsDomain);
 
     self.enabled = [self boolForKey:@"enabled" defaultValue:YES];
-    self.hideWhenIdle = [self boolForKey:@"hideWhenIdle" defaultValue:YES];
+    self.hideWhenIdle = [self boolForKey:@"hideWhenIdle" defaultValue:NO];
     self.hideOnLockScreen = [self boolForKey:@"hideOnLockScreen" defaultValue:NO];
     self.tapToExpand = [self boolForKey:@"tapToExpand" defaultValue:YES];
     self.dynamicArtworkColor = [self boolForKey:@"dynamicArtworkColor" defaultValue:YES];
@@ -125,6 +127,8 @@ static void PIPrefsDarwinReloadCallback(CFNotificationCenterRef center,
     self.cleanerKeepNowPlaying = [self boolForKey:@"cleanerKeepNowPlaying" defaultValue:NO];
     self.cleanerReturnHome = [self boolForKey:@"cleanerReturnHome" defaultValue:YES];
     self.cleanerButtonPosition = [self integerForKey:@"cleanerButtonPosition" defaultValue:0];
+    self.idleDisplayMode = [self integerForKey:@"idleDisplayMode" defaultValue:0];
+    self.idleTapToClean = [self boolForKey:@"idleTapToClean" defaultValue:YES];
 }
 
 - (UIColor *)fallbackAccentColor {

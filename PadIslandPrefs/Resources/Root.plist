@@ -51,13 +51,13 @@
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
-			<true/>
+			<false/>
 			<key>defaults</key>
 			<string>com.padisland.prefs</string>
 			<key>key</key>
 			<string>hideWhenIdle</string>
 			<key>label</key>
-			<string>无媒体播放时自动隐藏</string>
+			<string>无媒体播放时隐藏待机微胶囊</string>
 			<key>PostNotification</key>
 			<string>com.padisland.prefs/ReloadPrefs</string>
 		</dict>
@@ -290,6 +290,60 @@
 			<string>com.padisland.prefs/ReloadPrefs</string>
 		</dict>
 
+		<!-- 待机监控微胶囊 -->
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>待机监控微胶囊（无音乐时）</string>
+			<key>footerText</key>
+			<string>未播放音乐时在顶部常驻极简微胶囊，实时显示物理网卡网速与剩余可用内存（仅在亮屏待机时采样，极度省电）。开启「单击释放后台」后，轻点微胶囊即可直接一键清理后台并显示剩余内存，长按可恢复上次播放。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.padisland.prefs</string>
+			<key>key</key>
+			<string>idleDisplayMode</string>
+			<key>label</key>
+			<string>待机显示内容</string>
+			<key>validTitles</key>
+			<array>
+				<string>实时网速 + 剩余内存（推荐）</string>
+				<string>实时上下行网速</string>
+				<string>仅剩余内存（RAM）</string>
+				<string>极简时钟</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+			</array>
+			<key>PostNotification</key>
+			<string>com.padisland.prefs/ReloadPrefs</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.padisland.prefs</string>
+			<key>key</key>
+			<string>idleTapToClean</string>
+			<key>label</key>
+			<string>单击微胶囊一键释放后台</string>
+			<key>PostNotification</key>
+			<string>com.padisland.prefs/ReloadPrefs</string>
+		</dict>
+
 		<!-- 后台软件一键清理 -->
 		<dict>
 			<key>cell</key>
@@ -377,7 +431,7 @@
 			<key>label</key>
 			<string>维护与操作</string>
 			<key>footerText</key>
-			<string>PadIsland v1.1.0 · 专为 iPadOS 15 无根越狱打造</string>
+			<string>PadIsland v1.2.0 · 专为 iPadOS 15 无根越狱打造</string>
 		</dict>
 		<dict>
 			<key>cell</key>

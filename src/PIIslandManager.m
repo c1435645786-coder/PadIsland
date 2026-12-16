@@ -3,6 +3,7 @@
 #import "PIMediaController.h"
 #import "PIImageColorExtractor.h"
 #import "PIAppCleaner.h"
+#import "PISystemMonitor.h"
 #import "PIIslandWindow.h"
 #import "PIIslandView.h"
 #import <CoreFoundation/CoreFoundation.h>
@@ -25,11 +26,15 @@
 @property (nonatomic, strong, nullable) NSTimer *progressTimer;
 @property (nonatomic, strong, nullable) NSTimer *autoCollapseTimer;
 @property (nonatomic, strong, nullable) NSTimer *idleClockTimer;
+@property (nonatomic, strong, nullable) NSTimer *systemMonitorTimer;
 @property (nonatomic, strong, nullable) NSTimer *toastDismissTimer;
 @property (nonatomic, strong) NSDateFormatter *clockFormatter;
 
 - (void)syncStateAnimated:(BOOL)animated;
 - (void)syncCleanerButtonAnimated:(BOOL)animated;
+- (void)performBackgroundCleanupFromSwitcher:(BOOL)fromSwitcher;
+- (void)startSystemMonitorTimer;
+- (void)stopSystemMonitorTimer;
 
 @end
 
@@ -129,7 +134,7 @@ static void PIPreviewDarwinCallback(CFNotificationCenterRef center,
         [weakSelf collapseIslandAnimated:YES];
     };
     rootVC.onCleanerButtonTapped = ^{
-        [weakSelf performBackgroundCleanup];
+        [weakSelf performBackgroundCleanupFromSwitcher:YES];
     };
     [rootVC loadViewIfNeeded];
 
@@ -202,40 +207,52 @@ static void PIPreviewDarwinCallback(CFNotificationCenterRef center,
 }
 
 - (void)performBackgroundCleanup {
+    [self performBackgroundCleanupFromSwitcher:NO];
+}
+
+- (void)performBackgroundCleanupFromSwitcher:(BOOL)fromSwitcher {
     PIPreferences *prefs = [PIPreferences sharedPreferences];
     PIAppCleaner *cleaner = [PIAppCleaner sharedCleaner];
 
     NSInteger killedCount = [cleaner killAllBackgroundAppsPreservingNowPlaying:prefs.cleanerKeepNowPlaying];
 
-    // 立即收起多任务清理按钮
-    self.isSwitcherVisible = NO;
-    [self syncCleanerButtonAnimated:YES];
+    // 如果来自多任务界面，立即收起清理按钮并按设置返回桌面
+    if (fromSwitcher) {
+        self.isSwitcherVisible = NO;
+        [self syncCleanerButtonAnimated:YES];
 
-    // 清理后自动返回主屏幕桌面
-    if (prefs.cleanerReturnHome) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            [cleaner returnToHomeScreen];
-        });
+        if (prefs.cleanerReturnHome) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                [cleaner returnToHomeScreen];
+            });
+        }
     }
 
-    // 同步一次媒体状态（防止正在放歌的 App 被清理后封面残留）
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    // 等待内核回收已终止进程页面后采样真实剩余内存，并刷新媒体状态
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.30 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+
         [[PIMediaController sharedController] refreshNowPlayingInfo];
-    });
+        PISystemMetrics *fresh = [[PISystemMonitor sharedMonitor] sampleMetrics];
+        [strongSelf.rootVC.islandView updateIdleSystemMetrics:fresh];
 
-    // 灵动岛弹出丝滑果冻清理反馈胶囊
-    if (killedCount > 0) {
-        NSString *msg = [NSString stringWithFormat:@"已清理 %ld 个后台应用", (long)killedCount];
-        [self showToastMessage:msg
-                    symbolName:@"checkmark.circle.fill"
-                     tintColor:[UIColor colorWithRed:0.24 green:0.86 blue:0.56 alpha:1.0]
-                      duration:2.2];
-    } else {
-        [self showToastMessage:@"后台已清空"
-                    symbolName:@"sparkles"
-                     tintColor:[UIColor colorWithRed:0.35 green:0.78 blue:1.00 alpha:1.0]
-                      duration:1.8];
-    }
+        NSString *memStr = [fresh formattedAvailableMemory];
+        if (killedCount > 0) {
+            NSString *msg = [NSString stringWithFormat:@"已清 %ld 个后台 · 余 %@", (long)killedCount, memStr];
+            [strongSelf showToastMessage:msg
+                              symbolName:@"checkmark.circle.fill"
+                               tintColor:[UIColor colorWithRed:0.24 green:0.86 blue:0.56 alpha:1.0]
+                                duration:2.3];
+        } else {
+            NSString *msg = [NSString stringWithFormat:@"后台已清空 · 余 %@", memStr];
+            [strongSelf showToastMessage:msg
+                              symbolName:@"sparkles"
+                               tintColor:[UIColor colorWithRed:0.35 green:0.78 blue:1.00 alpha:1.0]
+                                duration:1.9];
+        }
+    });
 }
 
 - (void)showToastMessage:(NSString *)text
@@ -272,6 +289,7 @@ static void PIPreviewDarwinCallback(CFNotificationCenterRef center,
     if (!self.rootVC) return;
 
     self.rootVC.islandView.tapToExpand = prefs.tapToExpand;
+    self.rootVC.islandView.idleDisplayMode = prefs.idleDisplayMode;
     [self updateAccentColorForCurrentInfo];
     [self.rootVC updateIslandLayoutAnimated:YES];
     [self.rootVC updateCleanerButtonLayoutAnimated:YES];
@@ -353,6 +371,16 @@ static void PIPreviewDarwinCallback(CFNotificationCenterRef center,
         [self stopProgressTimer];
         [self stopAutoCollapseTimer];
     }
+
+    // 仅在待机微胶囊可见且启用监控模式时运行 1s 采样定时器，其余状态彻底休眠省电
+    BOOL needSystemMonitor = (target == PIIslandStateIdle) &&
+                             !self.isLockScreenVisible &&
+                             ([PIPreferences sharedPreferences].idleDisplayMode != 3);
+    if (needSystemMonitor) {
+        [self startSystemMonitorTimer];
+    } else {
+        [self stopSystemMonitorTimer];
+    }
 }
 
 - (void)expandIslandAnimated:(BOOL)animated {
@@ -421,6 +449,28 @@ static void PIPreviewDarwinCallback(CFNotificationCenterRef center,
     [self.rootVC.islandView updateIdleClockText:timeStr];
 }
 
+- (void)startSystemMonitorTimer {
+    if (self.systemMonitorTimer) return;
+    [[PISystemMonitor sharedMonitor] resetSpeedBaseline];
+    PISystemMetrics *initial = [[PISystemMonitor sharedMonitor] sampleMetrics];
+    [self.rootVC.islandView updateIdleSystemMetrics:initial];
+
+    __weak typeof(self) weakSelf = self;
+    self.systemMonitorTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *timer) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || !strongSelf.rootVC) return;
+        PISystemMetrics *metrics = [[PISystemMonitor sharedMonitor] sampleMetrics];
+        [strongSelf.rootVC.islandView updateIdleSystemMetrics:metrics];
+    }];
+}
+
+- (void)stopSystemMonitorTimer {
+    if (!self.systemMonitorTimer) return;
+    [self.systemMonitorTimer invalidate];
+    self.systemMonitorTimer = nil;
+    [[PISystemMonitor sharedMonitor] resetSpeedBaseline];
+}
+
 #pragma mark - PIMediaControllerDelegate
 
 - (void)mediaController:(PIMediaController *)controller didUpdateNowPlayingInfo:(PINowPlayingInfo *)info {
@@ -476,6 +526,22 @@ static void PIPreviewDarwinCallback(CFNotificationCenterRef center,
 - (void)islandViewDidInteract:(PIIslandView *)islandView {
     if (self.isExpanded) {
         [self resetAutoCollapseTimer];
+    }
+}
+
+- (void)islandViewDidTapIdle:(PIIslandView *)islandView {
+    if ([PIPreferences sharedPreferences].idleTapToClean) {
+        [self performBackgroundCleanupFromSwitcher:NO];
+    } else {
+        [[PIMediaController sharedController] togglePlayPause];
+    }
+}
+
+- (void)islandViewDidLongPressIdle:(PIIslandView *)islandView {
+    if ([PIPreferences sharedPreferences].idleTapToClean) {
+        [[PIMediaController sharedController] togglePlayPause];
+    } else {
+        [self performBackgroundCleanupFromSwitcher:NO];
     }
 }
 

@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import "PIMediaController.h"
+#import "PISystemMonitor.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -23,6 +24,8 @@ typedef NS_ENUM(NSInteger, PIIslandState) {
 - (void)islandView:(PIIslandView *)islandView didBeginScrubbing:(BOOL)scrubbing;
 - (void)islandView:(PIIslandView *)islandView didSeekToTime:(NSTimeInterval)seconds;
 - (void)islandViewDidInteract:(PIIslandView *)islandView;
+- (void)islandViewDidTapIdle:(PIIslandView *)islandView;
+- (void)islandViewDidLongPressIdle:(PIIslandView *)islandView;
 @end
 
 @interface PIIslandView : UIView
@@ -30,6 +33,7 @@ typedef NS_ENUM(NSInteger, PIIslandState) {
 @property (nonatomic, weak, nullable) id<PIIslandViewDelegate> delegate;
 @property (nonatomic, assign, readonly) PIIslandState state;
 @property (nonatomic, assign) BOOL tapToExpand;
+@property (nonatomic, assign) NSInteger idleDisplayMode;
 @property (nonatomic, strong) UIColor *accentColor;
 
 - (CGSize)preferredSizeForState:(PIIslandState)state containerWidth:(CGFloat)containerWidth;
@@ -47,6 +51,7 @@ typedef NS_ENUM(NSInteger, PIIslandState) {
 - (void)updateWithMediaInfo:(PINowPlayingInfo *)info;
 - (void)updateProgressWithElapsed:(NSTimeInterval)elapsed duration:(NSTimeInterval)duration;
 - (void)updateIdleClockText:(NSString *)clockText;
+- (void)updateIdleSystemMetrics:(PISystemMetrics *)metrics;
 - (void)updateToastWithText:(NSString *)text symbolName:(NSString *)symbolName tintColor:(UIColor *)tintColor;
 
 @end
