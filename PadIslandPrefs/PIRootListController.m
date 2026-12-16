@@ -1,7 +1,6 @@
 #import "PIRootListController.h"
 #import <CoreFoundation/CoreFoundation.h>
 #import <spawn.h>
-#import <rootless.h>
 
 extern char **environ;
 
@@ -11,7 +10,7 @@ static NSString * const kPIPrefsTogglePreviewNotification = @"com.padisland.pref
 
 @implementation PIRootListController
 
-- (NSArray *)specifiers {
+- (NSMutableArray *)specifiers {
     if (!_specifiers) {
         _specifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
     }
@@ -98,19 +97,21 @@ static NSString * const kPIPrefsTogglePreviewNotification = @"com.padisland.pref
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:@"注销" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         pid_t pid = 0;
-        const char *sbreloadPath = ROOT_PATH("/usr/bin/sbreload");
-        if ([[NSFileManager defaultManager] isExecutableFileAtPath:[NSString stringWithUTF8String:sbreloadPath]]) {
-            const char *args[] = {"sbreload", NULL};
-            posix_spawn(&pid, sbreloadPath, NULL, NULL, (char *const *)args, environ);
-            return;
+        NSFileManager *fm = [NSFileManager defaultManager];
+        NSArray<NSString *> *sbreloadCandidates = @[@"/var/jb/usr/bin/sbreload", @"/usr/bin/sbreload"];
+        for (NSString *path in sbreloadCandidates) {
+            if ([fm isExecutableFileAtPath:path]) {
+                const char *args[] = {"sbreload", NULL};
+                posix_spawn(&pid, path.UTF8String, NULL, NULL, (char *const *)args, environ);
+                return;
+            }
         }
 
-        const char *killallRootless = ROOT_PATH("/usr/bin/killall");
-        const char *killallPath = [[NSFileManager defaultManager] isExecutableFileAtPath:[NSString stringWithUTF8String:killallRootless]]
-            ? killallRootless
-            : "/usr/bin/killall";
+        NSString *killallPath = [fm isExecutableFileAtPath:@"/var/jb/usr/bin/killall"]
+            ? @"/var/jb/usr/bin/killall"
+            : @"/usr/bin/killall";
         const char *args[] = {"killall", "-9", "SpringBoard", NULL};
-        posix_spawn(&pid, killallPath, NULL, NULL, (char *const *)args, environ);
+        posix_spawn(&pid, killallPath.UTF8String, NULL, NULL, (char *const *)args, environ);
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }

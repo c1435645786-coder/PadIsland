@@ -53,17 +53,17 @@ static void PIRGBToHSV(double r, double g, double b, double *h, double *s, doubl
     CGImageRef cgImage = CGImageRetain(image.CGImage);
 
     dispatch_async([self extractionQueue], ^{
-        const size_t dim = 16;
-        uint8_t buffer[dim * dim * 4];
+        enum { kPIExtractDim = 16, kPIHueBuckets = 12 };
+        uint8_t buffer[kPIExtractDim * kPIExtractDim * 4];
         memset(buffer, 0, sizeof(buffer));
 
         CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
         CGContextRef ctx = CGBitmapContextCreate(
             buffer,
-            dim,
-            dim,
+            kPIExtractDim,
+            kPIExtractDim,
             8,
-            dim * 4,
+            kPIExtractDim * 4,
             colorSpace,
             kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big
         );
@@ -73,17 +73,16 @@ static void PIRGBToHSV(double r, double g, double b, double *h, double *s, doubl
 
         if (ctx) {
             CGContextSetInterpolationQuality(ctx, kCGInterpolationLow);
-            CGContextDrawImage(ctx, CGRectMake(0, 0, dim, dim), cgImage);
+            CGContextDrawImage(ctx, CGRectMake(0, 0, kPIExtractDim, kPIExtractDim), cgImage);
             CGContextRelease(ctx);
 
             // 按 12 个色相桶累计加权得分，偏向高饱和且不太暗的像素
-            const int kBuckets = 12;
-            double bucketWeight[kBuckets] = {0};
-            double bucketR[kBuckets] = {0};
-            double bucketG[kBuckets] = {0};
-            double bucketB[kBuckets] = {0};
+            double bucketWeight[kPIHueBuckets] = {0};
+            double bucketR[kPIHueBuckets] = {0};
+            double bucketG[kPIHueBuckets] = {0};
+            double bucketB[kPIHueBuckets] = {0};
 
-            for (size_t i = 0; i < dim * dim; i++) {
+            for (size_t i = 0; i < (size_t)(kPIExtractDim * kPIExtractDim); i++) {
                 uint8_t a = buffer[i * 4 + 3];
                 if (a < 128) continue;
 
@@ -96,7 +95,7 @@ static void PIRGBToHSV(double r, double g, double b, double *h, double *s, doubl
 
                 if (s < 0.22 || v < 0.20) continue;
 
-                int idx = (int)floor(h * kBuckets) % kBuckets;
+                int idx = (int)floor(h * kPIHueBuckets) % kPIHueBuckets;
                 if (idx < 0) idx = 0;
 
                 double weight = (s * s) * (0.35 + 0.65 * v);
@@ -108,7 +107,7 @@ static void PIRGBToHSV(double r, double g, double b, double *h, double *s, doubl
 
             int bestIdx = -1;
             double bestWeight = 0.0;
-            for (int i = 0; i < kBuckets; i++) {
+            for (int i = 0; i < kPIHueBuckets; i++) {
                 if (bucketWeight[i] > bestWeight) {
                     bestWeight = bucketWeight[i];
                     bestIdx = i;

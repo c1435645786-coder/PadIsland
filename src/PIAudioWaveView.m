@@ -1,7 +1,7 @@
 #import "PIAudioWaveView.h"
 #import <QuartzCore/QuartzCore.h>
 
-static const NSInteger kPIWaveBarCount = 5;
+enum { kPIWaveBarCount = 5 };
 
 @interface PIAudioWaveView ()
 @property (nonatomic, strong) NSMutableArray<CALayer *> *barLayers;
