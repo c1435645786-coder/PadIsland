@@ -34,9 +34,14 @@ typedef NS_ENUM(NSInteger, PIIslandState) {
 - (CGSize)preferredSizeForState:(PIIslandState)state containerWidth:(CGFloat)containerWidth;
 - (CGFloat)cornerRadiusForState:(PIIslandState)state;
 
-/// 将目标状态写入并准备动画过渡（需与 applyVisualAppearanceForCurrentState 在同一动画块中调用）
-- (void)prepareForState:(PIIslandState)state;
-- (void)applyVisualAppearanceForCurrentState;
+/// 准备状态并由控制器在统一弹簧动画中驱动尺寸/圆角，同时触发错峰内容过渡
+- (void)prepareTransitionFromState:(PIIslandState)fromState
+                           toState:(PIIslandState)toState
+                    containerWidth:(CGFloat)containerWidth
+                          animated:(BOOL)animated;
+
+/// 放在主外框弹簧动画块中执行：同步同步外框圆角、阴影与透明度
+- (void)applyShellAppearanceForCurrentState;
 
 - (void)updateWithMediaInfo:(PINowPlayingInfo *)info;
 - (void)updateProgressWithElapsed:(NSTimeInterval)elapsed duration:(NSTimeInterval)duration;

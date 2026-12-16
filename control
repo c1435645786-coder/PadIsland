@@ -1,6 +1,6 @@
 Package: com.padisland.tweak
 Name: PadIsland
-Version: 1.0.2
+Version: 1.0.3
 Architecture: iphoneos-arm64
 Description: 专为 iPadOS 15 无根越狱打造的灵动岛媒体播放插件，支持专辑封面、动态音频波形、弹簧展开控制卡片、可拖拽进度条与横竖屏自适应布局。
 Maintainer: PadIsland

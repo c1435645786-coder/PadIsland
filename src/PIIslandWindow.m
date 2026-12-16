@@ -5,6 +5,7 @@
 @property (nonatomic, strong, readwrite) PIIslandView *islandView;
 @property (nonatomic, strong) UIControl *dismissBackdrop;
 @property (nonatomic, strong, nullable) UIViewPropertyAnimator *activeAnimator;
+@property (nonatomic, assign) CGSize lastKnownBoundsSize;
 @end
 
 @implementation PIIslandRootViewController
@@ -12,6 +13,8 @@
 - (PIIslandView *)islandView {
     if (!_islandView) {
         _islandView = [[PIIslandView alloc] initWithFrame:CGRectMake(0, 0, 126, 28)];
+        // 顶边中点钉死为锚点：展开时顶边纹丝不动，向下和向左右丝滑膨胀生长
+        _islandView.layer.anchorPoint = CGPointMake(0.5, 0.0);
     }
     return _islandView;
 }
@@ -52,28 +55,46 @@
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    [self updateIslandLayoutAnimated:NO];
+    // 仅在根视图尺寸真正变化（如横竖屏旋转/初始化）时才无动画同步，避免打断正在进行的弹簧动画
+    CGSize currentSize = self.view.bounds.size;
+    if (!CGSizeEqualToSize(currentSize, self.lastKnownBoundsSize)) {
+        self.lastKnownBoundsSize = currentSize;
+        [self updateIslandLayoutForBoundsSize:currentSize fromState:self.islandView.state animated:NO];
+    }
 }
 
 - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
     [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    self.lastKnownBoundsSize = size;
     [coordinator animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> context) {
-        [self updateIslandLayoutForBoundsSize:size animated:NO];
+        [self updateIslandLayoutForBoundsSize:size fromState:self.islandView.state animated:NO];
     } completion:nil];
 }
 
 - (void)transitionIslandToState:(PIIslandState)state animated:(BOOL)animated {
     PIIslandState previous = self.islandView.state;
-    [self.islandView prepareForState:state];
+    CGFloat cw = CGRectGetWidth(self.view.bounds);
     BOOL shouldAnimate = animated && (previous != state);
-    [self updateIslandLayoutForBoundsSize:self.view.bounds.size animated:shouldAnimate];
+
+    [self.islandView prepareTransitionFromState:previous
+                                        toState:state
+                                 containerWidth:cw
+                                       animated:shouldAnimate];
+
+    [self updateIslandLayoutForBoundsSize:self.view.bounds.size
+                                fromState:previous
+                                 animated:shouldAnimate];
 }
 
 - (void)updateIslandLayoutAnimated:(BOOL)animated {
-    [self updateIslandLayoutForBoundsSize:self.view.bounds.size animated:animated];
+    [self updateIslandLayoutForBoundsSize:self.view.bounds.size
+                                fromState:self.islandView.state
+                                 animated:animated];
 }
 
-- (void)updateIslandLayoutForBoundsSize:(CGSize)boundsSize animated:(BOOL)animated {
+- (void)updateIslandLayoutForBoundsSize:(CGSize)boundsSize
+                              fromState:(PIIslandState)fromState
+                               animated:(BOOL)animated {
     if (boundsSize.width <= 0 || boundsSize.height <= 0) return;
 
     PIPreferences *prefs = [PIPreferences sharedPreferences];
@@ -87,31 +108,31 @@
 
     CGSize baseSize = [self.islandView preferredSizeForState:state containerWidth:boundsSize.width];
     CGFloat scaledW = baseSize.width * scale;
-    CGFloat scaledH = baseSize.height * scale;
 
-    // 计算中心点并保证永远不会超出屏幕边界
-    CGFloat targetCenterX = boundsSize.width * 0.5 + prefs.horizontalOffset;
-    CGFloat minCenterX = scaledW * 0.5 + 8.0;
-    CGFloat maxCenterX = boundsSize.width - scaledW * 0.5 - 8.0;
-    if (minCenterX <= maxCenterX) {
-        targetCenterX = MIN(MAX(targetCenterX, minCenterX), maxCenterX);
+    // 计算顶部锚点 X，并确保灵动岛永不溢出左右屏幕边缘
+    CGFloat targetAnchorX = boundsSize.width * 0.5 + prefs.horizontalOffset;
+    CGFloat minAnchorX = scaledW * 0.5 + 8.0;
+    CGFloat maxAnchorX = boundsSize.width - scaledW * 0.5 - 8.0;
+    if (minAnchorX <= maxAnchorX) {
+        targetAnchorX = MIN(MAX(targetAnchorX, minAnchorX), maxAnchorX);
     } else {
-        targetCenterX = boundsSize.width * 0.5;
+        targetAnchorX = boundsSize.width * 0.5;
     }
 
-    CGFloat targetCenterY = topOffset + scaledH * 0.5;
-    // 隐藏态稍微上移并轻度缩小，呈现从顶部边缘自然滑出/收回的效果
-    CGFloat effectiveScale = scale;
+    // 锚点为 (0.5, 0.0)，center.y 即顶边坐标：展开/收起时顶边稳如泰山
+    CGFloat targetAnchorY = topOffset;
+    CGAffineTransform targetTransform = CGAffineTransformMakeScale(scale, scale);
+
     if (state == PIIslandStateHidden) {
-        targetCenterY = topOffset + scaledH * 0.20;
-        effectiveScale = scale * 0.86;
+        targetAnchorY = MAX(0.0, topOffset - 6.0);
+        targetTransform = CGAffineTransformMakeScale(scale * 0.62, scale * 0.42);
     }
 
     void (^applyAll)(void) = ^{
         self.islandView.bounds = CGRectMake(0, 0, baseSize.width, baseSize.height);
-        self.islandView.center = CGPointMake(targetCenterX, targetCenterY);
-        self.islandView.transform = CGAffineTransformMakeScale(effectiveScale, effectiveScale);
-        [self.islandView applyVisualAppearanceForCurrentState];
+        self.islandView.center = CGPointMake(targetAnchorX, targetAnchorY);
+        self.islandView.transform = targetTransform;
+        [self.islandView applyShellAppearanceForCurrentState];
     };
 
     if (self.activeAnimator && self.activeAnimator.state == UIViewAnimatingStateActive) {
@@ -120,11 +141,26 @@
     }
 
     if (animated) {
-        UISpringTimingParameters *spring = [[UISpringTimingParameters alloc] initWithMass:1.0
-                                                                                stiffness:320.0
-                                                                                  damping:26.0
-                                                                          initialVelocity:CGVectorMake(0, 0)];
-        UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:0.48 timingParameters:spring];
+        // 针对不同转换方向精调果冻物理弹簧参数：
+        // - 展开：柔和有弹性（damping 0.72, 0.56s）
+        // - 收起：利落贴合（damping 0.82, 0.44s）
+        // - 出现/位置调节：柔和跟手（damping 0.78, 0.48s）
+        CGFloat dampingRatio = 0.78;
+        NSTimeInterval duration = 0.48;
+        if (state == PIIslandStateExpanded) {
+            dampingRatio = 0.72;
+            duration = 0.56;
+        } else if (fromState == PIIslandStateExpanded) {
+            dampingRatio = 0.82;
+            duration = 0.44;
+        } else if (state == PIIslandStateHidden) {
+            dampingRatio = 0.92;
+            duration = 0.30;
+        }
+
+        UISpringTimingParameters *spring = [[UISpringTimingParameters alloc] initWithDampingRatio:dampingRatio
+                                                                                  initialVelocity:CGVectorMake(0.0, 0.0)];
+        UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:duration timingParameters:spring];
         [animator addAnimations:applyAll];
         self.activeAnimator = animator;
         [animator startAnimation];
@@ -194,7 +230,6 @@
         return nil;
     }
 
-    // 优先将胶囊本体及 10pt 容错边距内的点击直接分发给灵动岛及其内部控件
     CGPoint ptInIsland = [self convertPoint:point toView:island];
     if (CGRectContainsPoint(island.bounds, ptInIsland)) {
         UIView *subHit = [island hitTest:ptInIsland withEvent:event];
@@ -206,7 +241,6 @@
         return island;
     }
 
-    // 仅在展开态拦截外部点击以自动收起；收起/紧凑态全部透传到底层 App/桌面
     if (self.captureOutsideTaps && island.state == PIIslandStateExpanded) {
         return [super hitTest:point withEvent:event];
     }

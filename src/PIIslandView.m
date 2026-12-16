@@ -5,9 +5,13 @@
 @interface PIIslandView () <UIGestureRecognizerDelegate>
 
 @property (nonatomic, assign, readwrite) PIIslandState state;
+@property (nonatomic, assign) CGFloat lastContainerWidth;
+
+// 双层壳体：shadowView 随外框逐帧同步平滑阴影；clipContainer 负责纯黑超椭圆裁切与微弱高光描边
+@property (nonatomic, strong) UIView *shadowView;
 @property (nonatomic, strong) UIView *clipContainer;
 
-// Idle 待机视图
+// Idle 待机视图（固定设计尺寸，避免外框缩放挤压）
 @property (nonatomic, strong) UIView *idleContainer;
 @property (nonatomic, strong) UIImageView *idleIconView;
 @property (nonatomic, strong) UILabel *idleLabel;
@@ -18,7 +22,7 @@
 @property (nonatomic, strong) UILabel *compactTitleLabel;
 @property (nonatomic, strong) PIAudioWaveView *compactWaveView;
 
-// Expanded 展开控制视图
+// Expanded 展开控制视图（锁定最终目标尺寸排版，用 transform 丝滑缩放出现）
 @property (nonatomic, strong) UIView *expandedContainer;
 @property (nonatomic, strong) UIButton *expandedArtworkButton;
 @property (nonatomic, strong) UILabel *expandedTitleLabel;
@@ -42,6 +46,7 @@
 @property (nonatomic, strong) UIButton *nextButton;
 
 @property (nonatomic, strong) UIImage *placeholderArtwork;
+@property (nonatomic, assign) NSUInteger lastArtworkHash;
 @property (nonatomic, assign) BOOL isPlaying;
 
 @end
@@ -52,19 +57,17 @@
     self = [super initWithFrame:frame];
     if (self) {
         _state = PIIslandStateHidden;
+        _lastContainerWidth = 768.0;
         _tapToExpand = YES;
         _accentColor = [UIColor colorWithRed:0.93 green:0.95 blue:0.98 alpha:1.0];
 
         self.backgroundColor = [UIColor clearColor];
-        self.layer.shadowColor = [UIColor blackColor].CGColor;
-        self.layer.shadowOpacity = 0.40f;
-        self.layer.shadowRadius = 14.0f;
-        self.layer.shadowOffset = CGSizeMake(0, 5);
+        self.userInteractionEnabled = YES;
 
         [self buildPlaceholderArtwork];
         [self buildUI];
         [self setupGestures];
-        [self applyVisibilityForState:PIIslandStateHidden];
+        [self applyImmediateContentState:PIIslandStateHidden];
     }
     return self;
 }
@@ -89,7 +92,18 @@
 }
 
 - (void)buildUI {
-    // 黑色灵动岛主体容器（承载圆角裁切与极细玻璃高光边）
+    // 1. 逐帧同步阴影壳（不设固定 shadowPath，随 bounds 与 cornerRadius 原生连续插值，杜绝阴影跳变）
+    _shadowView = [[UIView alloc] initWithFrame:self.bounds];
+    _shadowView.backgroundColor = [UIColor blackColor];
+    _shadowView.userInteractionEnabled = NO;
+    _shadowView.layer.cornerCurve = kCACornerCurveContinuous;
+    _shadowView.layer.shadowColor = [UIColor blackColor].CGColor;
+    _shadowView.layer.shadowOpacity = 0.42f;
+    _shadowView.layer.shadowRadius = 18.0f;
+    _shadowView.layer.shadowOffset = CGSizeMake(0, 7);
+    [self addSubview:_shadowView];
+
+    // 2. 黑色灵动岛主体裁切容器
     _clipContainer = [[UIView alloc] initWithFrame:self.bounds];
     _clipContainer.backgroundColor = [UIColor blackColor];
     _clipContainer.clipsToBounds = YES;
@@ -98,7 +112,7 @@
     _clipContainer.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.14].CGColor;
     [self addSubview:_clipContainer];
 
-    // 1. Idle 待机微胶囊
+    // Idle 待机微胶囊
     _idleContainer = [[UIView alloc] init];
     _idleContainer.userInteractionEnabled = NO;
     [_clipContainer addSubview:_idleContainer];
@@ -111,11 +125,11 @@
 
     _idleLabel = [[UILabel alloc] init];
     _idleLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.5 weight:UIFontWeightMedium];
-    _idleLabel.textColor = [UIColor colorWithWhite:0.72 alpha:1.0];
+    _idleLabel.textColor = [UIColor colorWithWhite:0.74 alpha:1.0];
     _idleLabel.text = @"PadIsland";
     [_idleContainer addSubview:_idleLabel];
 
-    // 2. Compact 紧凑胶囊
+    // Compact 紧凑胶囊
     _compactContainer = [[UIView alloc] init];
     _compactContainer.userInteractionEnabled = NO;
     [_clipContainer addSubview:_compactContainer];
@@ -139,7 +153,7 @@
     _compactWaveView.waveColor = _accentColor;
     [_compactContainer addSubview:_compactWaveView];
 
-    // 3. Expanded 展开控制卡片
+    // Expanded 展开控制卡片
     _expandedContainer = [[UIView alloc] init];
     [_clipContainer addSubview:_expandedContainer];
 
@@ -200,7 +214,6 @@
     _progressFillView.userInteractionEnabled = NO;
     [_progressTrackView addSubview:_progressFillView];
 
-    // 进度条拖拽与点按手势
     UIPanGestureRecognizer *scrubPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleProgressPan:)];
     scrubPan.delegate = self;
     [_progressTouchArea addGestureRecognizer:scrubPan];
@@ -236,14 +249,14 @@
 }
 
 - (void)handleButtonTouchDown:(UIButton *)btn {
-    [UIView animateWithDuration:0.12 delay:0 options:UIViewAnimationOptionAllowUserInteraction animations:^{
-        btn.transform = CGAffineTransformMakeScale(0.84, 0.84);
-        btn.alpha = 0.78;
+    [UIView animateWithDuration:0.12 delay:0 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionCurveEaseOut animations:^{
+        btn.transform = CGAffineTransformMakeScale(0.82, 0.82);
+        btn.alpha = 0.72;
     } completion:nil];
 }
 
 - (void)handleButtonTouchUp:(UIButton *)btn {
-    [UIView animateWithDuration:0.24 delay:0 usingSpringWithDamping:0.65 initialSpringVelocity:0.6 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+    [UIView animateWithDuration:0.32 delay:0 usingSpringWithDamping:0.58 initialSpringVelocity:0.8 options:UIViewAnimationOptionAllowUserInteraction animations:^{
         btn.transform = CGAffineTransformIdentity;
         btn.alpha = 1.0;
     } completion:nil];
@@ -270,20 +283,50 @@
     [self addGestureRecognizer:swipeDown];
 }
 
-#pragma mark - Sizing & Layout
+#pragma mark - Touch Jelly Feedback (Q 弹按压微交互)
+
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [super touchesBegan:touches withEvent:event];
+    if (self.state == PIIslandStateCompact || self.state == PIIslandStateIdle) {
+        [UIView animateWithDuration:0.14 delay:0 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionCurveEaseOut animations:^{
+            self.clipContainer.transform = CGAffineTransformMakeScale(0.955, 0.94);
+            self.shadowView.transform = CGAffineTransformMakeScale(0.955, 0.94);
+        } completion:nil];
+    }
+}
+
+- (void)restoreJellySqueeze {
+    [UIView animateWithDuration:0.36 delay:0 usingSpringWithDamping:0.58 initialSpringVelocity:0.6 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+        self.clipContainer.transform = CGAffineTransformIdentity;
+        self.shadowView.transform = CGAffineTransformIdentity;
+    } completion:nil];
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [super touchesEnded:touches withEvent:event];
+    [self restoreJellySqueeze];
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [super touchesCancelled:touches withEvent:event];
+    [self restoreJellySqueeze];
+}
+
+#pragma mark - Sizing & Fixed-Geometry Subview Layout
 
 - (CGSize)preferredSizeForState:(PIIslandState)state containerWidth:(CGFloat)containerWidth {
+    CGFloat cw = (containerWidth > 100.0) ? containerWidth : _lastContainerWidth;
     switch (state) {
         case PIIslandStateHidden:
-            return CGSizeMake(110.0, 26.0);
+            return CGSizeMake(96.0, 22.0);
         case PIIslandStateIdle:
             return CGSizeMake(126.0, 28.0);
         case PIIslandStateCompact: {
-            CGFloat width = MIN(262.0, MAX(200.0, containerWidth - 40.0));
+            CGFloat width = MIN(262.0, MAX(200.0, cw - 40.0));
             return CGSizeMake(width, 38.0);
         }
         case PIIslandStateExpanded: {
-            CGFloat width = MIN(374.0, MAX(300.0, containerWidth - 28.0));
+            CGFloat width = MIN(374.0, MAX(300.0, cw - 28.0));
             return CGSizeMake(width, 184.0);
         }
     }
@@ -292,7 +335,7 @@
 - (CGFloat)cornerRadiusForState:(PIIslandState)state {
     switch (state) {
         case PIIslandStateHidden:
-            return 13.0;
+            return 11.0;
         case PIIslandStateIdle:
             return 14.0;
         case PIIslandStateCompact:
@@ -302,42 +345,40 @@
     }
 }
 
-- (void)layoutSubviews {
-    [super layoutSubviews];
+- (void)layoutFixedInternalSubtreesForContainerWidth:(CGFloat)containerWidth {
+    if (containerWidth > 100.0) {
+        _lastContainerWidth = containerWidth;
+    }
 
-    CGFloat w = CGRectGetWidth(self.bounds);
-    CGFloat h = CGRectGetHeight(self.bounds);
-    if (w <= 0 || h <= 0) return;
-
-    _clipContainer.frame = self.bounds;
-    CGFloat radius = [self cornerRadiusForState:self.state];
-    _clipContainer.layer.cornerRadius = radius;
-    self.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.bounds cornerRadius:radius].CGPath;
-
-    // 1. Idle 布局
-    _idleContainer.frame = self.bounds;
-    CGSize labelSize = [_idleLabel sizeThatFits:CGSizeMake(w - 36, h)];
+    // 1. Idle 固定按待机目标尺寸排版
+    CGSize idleSz = [self preferredSizeForState:PIIslandStateIdle containerWidth:_lastContainerWidth];
+    _idleContainer.bounds = CGRectMake(0, 0, idleSz.width, idleSz.height);
+    CGSize labelSize = [_idleLabel sizeThatFits:CGSizeMake(idleSz.width - 36, idleSz.height)];
     CGFloat iconW = 12.0;
     CGFloat gap = 5.0;
     CGFloat totalIdleW = iconW + gap + labelSize.width;
-    CGFloat startX = (w - totalIdleW) * 0.5;
-    _idleIconView.frame = CGRectMake(startX, (h - 12.0) * 0.5, iconW, 12.0);
-    _idleLabel.frame = CGRectMake(startX + iconW + gap, (h - labelSize.height) * 0.5, labelSize.width, labelSize.height);
+    CGFloat startX = (idleSz.width - totalIdleW) * 0.5;
+    _idleIconView.frame = CGRectMake(startX, (idleSz.height - 12.0) * 0.5, iconW, 12.0);
+    _idleLabel.frame = CGRectMake(startX + iconW + gap, (idleSz.height - labelSize.height) * 0.5, labelSize.width, labelSize.height);
 
-    // 2. Compact 布局
-    _compactContainer.frame = self.bounds;
+    // 2. Compact 固定按紧凑胶囊目标尺寸排版（绝不在变形时被压扁或错位）
+    CGSize compactSz = [self preferredSizeForState:PIIslandStateCompact containerWidth:_lastContainerWidth];
+    _compactContainer.bounds = CGRectMake(0, 0, compactSz.width, compactSz.height);
     CGFloat compactArtSize = 24.0;
     CGFloat compactPadX = 8.0;
     CGFloat compactWaveW = 20.0;
     CGFloat compactWaveH = 14.0;
-    _compactArtworkView.frame = CGRectMake(compactPadX, (h - compactArtSize) * 0.5, compactArtSize, compactArtSize);
-    _compactWaveView.frame = CGRectMake(w - compactPadX - 4.0 - compactWaveW, (h - compactWaveH) * 0.5, compactWaveW, compactWaveH);
+    _compactArtworkView.frame = CGRectMake(compactPadX, (compactSz.height - compactArtSize) * 0.5, compactArtSize, compactArtSize);
+    _compactWaveView.frame = CGRectMake(compactSz.width - compactPadX - 4.0 - compactWaveW, (compactSz.height - compactWaveH) * 0.5, compactWaveW, compactWaveH);
     CGFloat titleX = CGRectGetMaxX(_compactArtworkView.frame) + 10.0;
     CGFloat titleMaxW = MAX(20.0, CGRectGetMinX(_compactWaveView.frame) - titleX - 10.0);
-    _compactTitleLabel.frame = CGRectMake(titleX, (h - 20.0) * 0.5, titleMaxW, 20.0);
+    _compactTitleLabel.frame = CGRectMake(titleX, (compactSz.height - 20.0) * 0.5, titleMaxW, 20.0);
 
-    // 3. Expanded 布局（固定按展开目标宽度做清晰排版，避免动画缩放时换行抖动）
-    _expandedContainer.frame = self.bounds;
+    // 3. Expanded 固定按展开大卡片目标尺寸排版（展开/收起全程零文字抖动、零控件挤压）
+    CGSize expSz = [self preferredSizeForState:PIIslandStateExpanded containerWidth:_lastContainerWidth];
+    _expandedContainer.bounds = CGRectMake(0, 0, expSz.width, expSz.height);
+    CGFloat w = expSz.width;
+    CGFloat h = expSz.height;
     CGFloat padX = 20.0;
     CGFloat topY = 18.0;
     CGFloat artSize = 56.0;
@@ -352,7 +393,6 @@
     _expandedTitleLabel.frame = CGRectMake(textX, topY + 7.0, textW, 22.0);
     _expandedArtistLabel.frame = CGRectMake(textX, topY + 31.0, textW, 18.0);
 
-    // 进度条行
     CGFloat progressRowY = topY + artSize + 18.0;
     CGFloat timeLabelW = 42.0;
     _elapsedLabel.frame = CGRectMake(padX, progressRowY, timeLabelW, 16.0);
@@ -363,7 +403,6 @@
     _progressTouchArea.frame = CGRectMake(trackAreaX, progressRowY - 8.0, trackAreaW, 32.0);
     [self layoutProgressBarAnimated:NO];
 
-    // 底部控制按钮行
     CGFloat controlsY = progressRowY + 26.0;
     CGFloat controlsH = MAX(44.0, h - controlsY - 12.0);
     CGFloat btnW = 56.0;
@@ -372,6 +411,27 @@
     _playPauseButton.frame = CGRectMake(centerX - btnW * 0.5, controlsY + (controlsH - 44.0) * 0.5, btnW, 44.0);
     _prevButton.frame = CGRectMake(centerX - btnSpacing - btnW * 0.5, controlsY + (controlsH - 44.0) * 0.5, btnW, 44.0);
     _nextButton.frame = CGRectMake(centerX + btnSpacing - btnW * 0.5, controlsY + (controlsH - 44.0) * 0.5, btnW, 44.0);
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+
+    CGFloat w = CGRectGetWidth(self.bounds);
+    CGFloat h = CGRectGetHeight(self.bounds);
+    if (w <= 0 || h <= 0) return;
+
+    // 仅更新 bounds + center，保留按压果冻 transform 不被打断
+    _shadowView.bounds = self.bounds;
+    _shadowView.center = CGPointMake(w * 0.5, h * 0.5);
+    _clipContainer.bounds = self.bounds;
+    _clipContainer.center = CGPointMake(w * 0.5, h * 0.5);
+
+    [self layoutFixedInternalSubtreesForContainerWidth:_lastContainerWidth];
+
+    // 将三个内容层分别优雅锚定在顶部水平中轴（展开/收起时紧贴顶边自然生长与吸回）
+    _idleContainer.center = CGPointMake(w * 0.5, _idleContainer.bounds.size.height * 0.5);
+    _compactContainer.center = CGPointMake(w * 0.5, _compactContainer.bounds.size.height * 0.5);
+    _expandedContainer.center = CGPointMake(w * 0.5, _expandedContainer.bounds.size.height * 0.5);
 }
 
 - (void)layoutProgressBarAnimated:(BOOL)animated {
@@ -395,30 +455,137 @@
     };
 
     if (animated) {
-        [UIView animateWithDuration:0.16 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:applyFrames completion:nil];
+        [UIView animateWithDuration:0.22 delay:0 usingSpringWithDamping:0.75 initialSpringVelocity:0.5 options:UIViewAnimationOptionAllowUserInteraction animations:applyFrames completion:nil];
     } else {
         applyFrames();
     }
 }
 
-#pragma mark - State Transitions
+#pragma mark - Liquid Staggered Transitions (液态错峰内容动画)
 
-- (void)applyVisibilityForState:(PIIslandState)state {
+- (void)applyImmediateContentState:(PIIslandState)state {
     _idleContainer.alpha = (state == PIIslandStateIdle) ? 1.0 : 0.0;
+    _idleContainer.transform = CGAffineTransformIdentity;
+
     _compactContainer.alpha = (state == PIIslandStateCompact) ? 1.0 : 0.0;
+    _compactContainer.transform = CGAffineTransformIdentity;
+
     _expandedContainer.alpha = (state == PIIslandStateExpanded) ? 1.0 : 0.0;
+    _expandedContainer.transform = CGAffineTransformIdentity;
     _expandedContainer.userInteractionEnabled = (state == PIIslandStateExpanded);
 }
 
-- (void)prepareForState:(PIIslandState)state {
-    _state = state;
+- (void)prepareTransitionFromState:(PIIslandState)fromState
+                           toState:(PIIslandState)toState
+                    containerWidth:(CGFloat)containerWidth
+                          animated:(BOOL)animated {
+    _state = toState;
+    if (containerWidth > 100.0) {
+        _lastContainerWidth = containerWidth;
+    }
+    [self layoutFixedInternalSubtreesForContainerWidth:_lastContainerWidth];
+
+    _expandedContainer.userInteractionEnabled = (toState == PIIslandStateExpanded);
+
+    if (!animated || fromState == toState) {
+        [self applyImmediateContentState:toState];
+        return;
+    }
+
+    // 取消可能尚未完成的旧内容动画
+    [_idleContainer.layer removeAllAnimations];
+    [_compactContainer.layer removeAllAnimations];
+    [_expandedContainer.layer removeAllAnimations];
+
+    // 1. 紧凑态 -> 展开态：紧凑内容快速上浮淡出；展开卡片延迟 0.07s 弹性舒展显现
+    if (toState == PIIslandStateExpanded) {
+        _expandedContainer.alpha = 0.0;
+        _expandedContainer.transform = CGAffineTransformConcat(
+            CGAffineTransformMakeScale(0.84, 0.74),
+            CGAffineTransformMakeTranslation(0, -16.0)
+        );
+
+        [UIView animateWithDuration:0.12 delay:0.0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction animations:^{
+            self.compactContainer.alpha = 0.0;
+            self.compactContainer.transform = CGAffineTransformMakeScale(1.08, 1.08);
+            self.idleContainer.alpha = 0.0;
+        } completion:nil];
+
+        [UIView animateWithDuration:0.46 delay:0.06 usingSpringWithDamping:0.80 initialSpringVelocity:0.35 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+            self.expandedContainer.alpha = 1.0;
+            self.expandedContainer.transform = CGAffineTransformIdentity;
+        } completion:nil];
+        return;
+    }
+
+    // 2. 展开态 -> 紧凑态 / 待机态 / 隐藏态：展开卡片立即快收淡出，避免被收缩边框裁剪露馅
+    if (fromState == PIIslandStateExpanded) {
+        [UIView animateWithDuration:0.13 delay:0.0 options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionAllowUserInteraction animations:^{
+            self.expandedContainer.alpha = 0.0;
+            self.expandedContainer.transform = CGAffineTransformConcat(
+                CGAffineTransformMakeScale(0.84, 0.74),
+                CGAffineTransformMakeTranslation(0, -14.0)
+            );
+        } completion:nil];
+
+        if (toState == PIIslandStateCompact) {
+            _compactContainer.alpha = 0.0;
+            _compactContainer.transform = CGAffineTransformMakeScale(0.88, 0.88);
+            [UIView animateWithDuration:0.32 delay:0.10 usingSpringWithDamping:0.84 initialSpringVelocity:0.3 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+                self.compactContainer.alpha = 1.0;
+                self.compactContainer.transform = CGAffineTransformIdentity;
+            } completion:nil];
+        } else if (toState == PIIslandStateIdle) {
+            _idleContainer.alpha = 0.0;
+            _idleContainer.transform = CGAffineTransformMakeScale(0.86, 0.86);
+            [UIView animateWithDuration:0.30 delay:0.10 options:UIViewAnimationOptionCurveEaseOut animations:^{
+                self.idleContainer.alpha = 1.0;
+                self.idleContainer.transform = CGAffineTransformIdentity;
+            } completion:nil];
+        }
+        return;
+    }
+
+    // 3. 隐藏 <-> 紧凑 / 待机：平滑果冻淡入淡出
+    if (toState == PIIslandStateCompact) {
+        _compactContainer.alpha = 0.0;
+        _compactContainer.transform = CGAffineTransformMakeScale(0.82, 0.82);
+        [UIView animateWithDuration:0.14 delay:0.0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+            self.idleContainer.alpha = 0.0;
+            self.expandedContainer.alpha = 0.0;
+        } completion:nil];
+        [UIView animateWithDuration:0.38 delay:0.05 usingSpringWithDamping:0.78 initialSpringVelocity:0.4 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+            self.compactContainer.alpha = 1.0;
+            self.compactContainer.transform = CGAffineTransformIdentity;
+        } completion:nil];
+    } else if (toState == PIIslandStateIdle) {
+        _idleContainer.alpha = 0.0;
+        _idleContainer.transform = CGAffineTransformMakeScale(0.84, 0.84);
+        [UIView animateWithDuration:0.14 delay:0.0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+            self.compactContainer.alpha = 0.0;
+            self.expandedContainer.alpha = 0.0;
+        } completion:nil];
+        [UIView animateWithDuration:0.34 delay:0.06 options:UIViewAnimationOptionCurveEaseOut animations:^{
+            self.idleContainer.alpha = 1.0;
+            self.idleContainer.transform = CGAffineTransformIdentity;
+        } completion:nil];
+    } else {
+        [UIView animateWithDuration:0.16 delay:0.0 options:UIViewAnimationOptionCurveEaseIn animations:^{
+            self.idleContainer.alpha = 0.0;
+            self.compactContainer.alpha = 0.0;
+            self.expandedContainer.alpha = 0.0;
+        } completion:nil];
+    }
 }
 
-- (void)applyVisualAppearanceForCurrentState {
-    CGFloat targetRadius = [self cornerRadiusForState:self.state];
-    self.alpha = (self.state == PIIslandStateHidden) ? 0.0 : 1.0;
-    _clipContainer.layer.cornerRadius = targetRadius;
-    [self applyVisibilityForState:self.state];
+- (void)applyShellAppearanceForCurrentState {
+    CGFloat radius = [self cornerRadiusForState:self.state];
+    BOOL isHidden = (self.state == PIIslandStateHidden);
+
+    self.alpha = isHidden ? 0.0 : 1.0;
+    _shadowView.layer.cornerRadius = radius;
+    _clipContainer.layer.cornerRadius = radius;
+
     [self setNeedsLayout];
     [self layoutIfNeeded];
 }
@@ -430,12 +597,13 @@
     _accentColor = accentColor;
     _compactWaveView.waveColor = accentColor;
     _expandedWaveView.waveColor = accentColor;
-    [UIView animateWithDuration:0.25 animations:^{
+    [UIView animateWithDuration:0.30 animations:^{
         self.progressFillView.backgroundColor = accentColor;
     }];
 }
 
 - (void)updateWithMediaInfo:(PINowPlayingInfo *)info {
+    BOOL playStateChanged = (self.isPlaying != info.isPlaying);
     self.isPlaying = info.isPlaying;
 
     NSString *title = info.title.length > 0 ? info.title : @"正在播放";
@@ -446,8 +614,15 @@
     _expandedArtistLabel.text = artist;
 
     UIImage *art = info.artwork ?: _placeholderArtwork;
-    _compactArtworkView.image = art;
-    [_expandedArtworkButton setImage:art forState:UIControlStateNormal];
+    if (info.artworkHash != self.lastArtworkHash || self.lastArtworkHash == 0) {
+        self.lastArtworkHash = info.artworkHash;
+        [UIView transitionWithView:_compactArtworkView duration:0.26 options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction animations:^{
+            self.compactArtworkView.image = art;
+        } completion:nil];
+        [UIView transitionWithView:_expandedArtworkButton duration:0.26 options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction animations:^{
+            [self.expandedArtworkButton setImage:art forState:UIControlStateNormal];
+        } completion:nil];
+    }
 
     _compactWaveView.animating = info.isPlaying;
     _expandedWaveView.animating = info.isPlaying;
@@ -455,7 +630,13 @@
     NSString *playSymbol = info.isPlaying ? @"pause.fill" : @"play.fill";
     UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:29.0 weight:UIImageSymbolWeightSemibold];
     UIImage *btnImg = [[UIImage systemImageNamed:playSymbol withConfiguration:cfg] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    [_playPauseButton setImage:btnImg forState:UIControlStateNormal];
+    if (playStateChanged) {
+        [UIView transitionWithView:_playPauseButton duration:0.20 options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction animations:^{
+            [self.playPauseButton setImage:btnImg forState:UIControlStateNormal];
+        } completion:nil];
+    } else {
+        [_playPauseButton setImage:btnImg forState:UIControlStateNormal];
+    }
 
     if (!self.isScrubbing) {
         [self updateProgressWithElapsed:[info currentEstimatedElapsedTime] duration:info.duration];
@@ -505,10 +686,12 @@
 
 - (void)pulseJellyBounce {
     [UIView animateWithDuration:0.11 animations:^{
-        self.clipContainer.transform = CGAffineTransformMakeScale(0.96, 0.96);
+        self.clipContainer.transform = CGAffineTransformMakeScale(0.95, 0.94);
+        self.shadowView.transform = CGAffineTransformMakeScale(0.95, 0.94);
     } completion:^(BOOL finished) {
-        [UIView animateWithDuration:0.28 delay:0 usingSpringWithDamping:0.60 initialSpringVelocity:0.6 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+        [UIView animateWithDuration:0.36 delay:0 usingSpringWithDamping:0.55 initialSpringVelocity:0.7 options:UIViewAnimationOptionAllowUserInteraction animations:^{
             self.clipContainer.transform = CGAffineTransformIdentity;
+            self.shadowView.transform = CGAffineTransformIdentity;
         } completion:nil];
     }];
 }
@@ -527,7 +710,6 @@
         [self pulseJellyBounce];
         [self.delegate islandViewDidTapPlayPause:self];
     } else if (self.state == PIIslandStateExpanded) {
-        // 展开态下点非控件区域记一次交互
         [self.delegate islandViewDidInteract:self];
     }
 }
@@ -639,7 +821,6 @@
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
     if (gestureRecognizer.view == self) {
-        // 避免展开状态下按钮或进度条拖拽被整卡手势干扰
         if ([touch.view isKindOfClass:[UIControl class]] || touch.view == _progressTouchArea) {
             return NO;
         }
