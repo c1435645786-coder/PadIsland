@@ -263,6 +263,11 @@
     swipeUp.direction = UISwipeGestureRecognizerDirectionUp;
     swipeUp.delegate = self;
     [self addGestureRecognizer:swipeUp];
+
+    UISwipeGestureRecognizer *swipeDown = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(handleSwipeDown:)];
+    swipeDown.direction = UISwipeGestureRecognizerDirectionDown;
+    swipeDown.delegate = self;
+    [self addGestureRecognizer:swipeDown];
 }
 
 #pragma mark - Sizing & Layout
@@ -544,6 +549,13 @@
     if (self.state == PIIslandStateExpanded) {
         [self triggerHapticLight];
         [self.delegate islandViewDidRequestCollapse:self];
+    }
+}
+
+- (void)handleSwipeDown:(UISwipeGestureRecognizer *)gr {
+    if (self.state == PIIslandStateCompact) {
+        [self triggerHapticLight];
+        [self.delegate islandViewDidRequestExpand:self];
     }
 }
 

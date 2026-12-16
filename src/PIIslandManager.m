@@ -124,16 +124,18 @@ static void PIPreviewDarwinCallback(CFNotificationCenterRef center,
     rootVC.onBackdropTapped = ^{
         [weakSelf collapseIslandAnimated:YES];
     };
+    [rootVC loadViewIfNeeded];
 
     PIIslandWindow *window = [[PIIslandWindow alloc] initWithWindowScene:scene];
     window.frame = scene.coordinateSpace.bounds;
-    window.windowLevel = UIWindowLevelStatusBar + 100.0;
+    window.windowLevel = UIWindowLevelAlert + 200.0;
     window.backgroundColor = [UIColor clearColor];
+    window.userInteractionEnabled = YES;
     window.rootViewController = rootVC;
     window.islandView = rootVC.islandView;
+    rootVC.islandView.delegate = self;
     window.hidden = NO;
 
-    rootVC.islandView.delegate = self;
     self.rootVC = rootVC;
     self.overlayWindow = window;
 

@@ -9,9 +9,17 @@
 
 @implementation PIIslandRootViewController
 
+- (PIIslandView *)islandView {
+    if (!_islandView) {
+        _islandView = [[PIIslandView alloc] initWithFrame:CGRectMake(0, 0, 126, 28)];
+    }
+    return _islandView;
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor clearColor];
+    self.view.userInteractionEnabled = YES;
 
     // 仅在展开态启用，用于点击外部空白处丝滑收起灵动岛
     _dismissBackdrop = [[UIControl alloc] initWithFrame:self.view.bounds];
@@ -21,8 +29,7 @@
     [_dismissBackdrop addTarget:self action:@selector(handleBackdropTap) forControlEvents:UIControlEventTouchDown];
     [self.view addSubview:_dismissBackdrop];
 
-    _islandView = [[PIIslandView alloc] initWithFrame:CGRectMake(0, 0, 126, 28)];
-    [self.view addSubview:_islandView];
+    [self.view addSubview:self.islandView];
 }
 
 - (void)handleBackdropTap {
@@ -142,21 +149,61 @@
     return NO;
 }
 
+- (BOOL)canBecomeKeyWindow {
+    return NO;
+}
+
+- (nullable PIIslandView *)resolvedIslandView {
+    if (self.islandView) {
+        return self.islandView;
+    }
+    if ([self.rootViewController isKindOfClass:[PIIslandRootViewController class]]) {
+        PIIslandView *iv = ((PIIslandRootViewController *)self.rootViewController).islandView;
+        self.islandView = iv;
+        return iv;
+    }
+    return nil;
+}
+
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    if (self.hidden || self.alpha < 0.01) {
+        return NO;
+    }
+
+    PIIslandView *island = [self resolvedIslandView];
+    if (!island || island.state == PIIslandStateHidden || island.alpha < 0.05) {
+        return NO;
+    }
+
+    if (self.captureOutsideTaps && island.state == PIIslandStateExpanded) {
+        return YES;
+    }
+
+    CGPoint ptInIsland = [self convertPoint:point toView:island];
+    CGRect hitRect = CGRectInset(island.bounds, -10.0, -10.0);
+    return CGRectContainsPoint(hitRect, ptInIsland);
+}
+
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     if (self.hidden || self.alpha < 0.01) {
         return nil;
     }
 
-    PIIslandView *island = self.islandView;
+    PIIslandView *island = [self resolvedIslandView];
     if (!island || island.state == PIIslandStateHidden || island.alpha < 0.05) {
         return nil;
     }
 
-    // 检查是否点击在灵动岛本体区域内（含少量触控容错边距）
+    // 优先将胶囊本体及 10pt 容错边距内的点击直接分发给灵动岛及其内部控件
     CGPoint ptInIsland = [self convertPoint:point toView:island];
-    CGRect hitRect = CGRectInset(island.bounds, -6.0, -6.0);
-    if (CGRectContainsPoint(hitRect, ptInIsland)) {
-        return [super hitTest:point withEvent:event];
+    if (CGRectContainsPoint(island.bounds, ptInIsland)) {
+        UIView *subHit = [island hitTest:ptInIsland withEvent:event];
+        return subHit ?: island;
+    }
+
+    CGRect paddedRect = CGRectInset(island.bounds, -10.0, -10.0);
+    if (CGRectContainsPoint(paddedRect, ptInIsland)) {
+        return island;
     }
 
     // 仅在展开态拦截外部点击以自动收起；收起/紧凑态全部透传到底层 App/桌面
