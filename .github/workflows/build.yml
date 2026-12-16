@@ -14,7 +14,7 @@ permissions:
 jobs:
   build-rootless:
     name: Build iOS 15+ Rootless DEB
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout Source Code
@@ -22,14 +22,17 @@ jobs:
 
       - name: Install Linux Build Dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential fakeroot rsync curl perl zip git libxml2 libtinfo6 xz-utils dpkg
+          sudo apt-get update || true
+          sudo apt-get install -y build-essential fakeroot rsync curl perl zip git xz-utils dpkg
+          sudo apt-get install -y libtinfo6 libxml2 || true
+          sudo update-alternatives --set fakeroot /usr/bin/fakeroot-sysv || true
 
       - name: Setup Theos, Linux iOS Toolchain & Patched SDK
         env:
           THEOS_DIR: ${{ runner.temp }}/theos
         run: |
           echo "THEOS=$THEOS_DIR" >> "$GITHUB_ENV"
+          echo "$THEOS_DIR/toolchain/linux/iphone/bin" >> "$GITHUB_PATH"
           git clone --recursive --depth=1 https://github.com/theos/theos.git "$THEOS_DIR"
 
           mkdir -p "$THEOS_DIR/toolchain" "$THEOS_DIR/sdks"
@@ -37,13 +40,11 @@ jobs:
           curl -fsSL "https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz" \
             | tar -xJf - -C "$THEOS_DIR/toolchain/"
 
-          echo "Installing Patched iOS SDK..."
-          if ! "$THEOS_DIR/bin/install-sdk" latest; then
-            SDK_URL="https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz"
-            curl -fsSL "$SDK_URL" | tar -xJf - -C "$THEOS_DIR/sdks/"
-          fi
+          echo "Downloading Patched iPhoneOS 16.5 SDK..."
+          curl -fsSL "https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz" \
+            | tar -xJf - -C "$THEOS_DIR/sdks/"
 
-          ls -la "$THEOS_DIR/toolchain/linux/iphone/bin" | head -n 20
+          ls -la "$THEOS_DIR/toolchain/linux/iphone/bin" | head -n 25
           ls -la "$THEOS_DIR/sdks"
 
       - name: Build Rootless Package (.deb)
