@@ -14,34 +14,36 @@ permissions:
 jobs:
   build-rootless:
     name: Build iOS 15+ Rootless DEB
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@v4
 
-      - name: Install Build Tools (ldid, dpkg, xz)
+      - name: Install Linux Build Dependencies
         run: |
-          brew install ldid dpkg xz
+          sudo apt-get update
+          sudo apt-get install -y build-essential fakeroot rsync curl perl zip git libxml2 libtinfo6 xz-utils dpkg
 
-      - name: Setup Theos & Patched iOS SDK
+      - name: Setup Theos, Linux iOS Toolchain & Patched SDK
         env:
           THEOS_DIR: ${{ runner.temp }}/theos
         run: |
           echo "THEOS=$THEOS_DIR" >> "$GITHUB_ENV"
           git clone --recursive --depth=1 https://github.com/theos/theos.git "$THEOS_DIR"
-          mkdir -p "$THEOS_DIR/sdks"
 
-          SDK_URL="https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz"
-          if ! curl -fsSL "$SDK_URL" -o "$THEOS_DIR/sdks/sdk.tar.xz"; then
-            echo "Direct iPhoneOS16.5 SDK URL unavailable, querying latest release..."
-            SDK_URL=$(curl -fsSL https://api.github.com/repos/theos/sdks/releases/latest \
-              | python3 -c "import sys, json; assets = json.load(sys.stdin).get('assets', []); matches = [a['browser_download_url'] for a in assets if a['name'].startswith('iPhoneOS16.') and a['name'].endswith('.sdk.tar.xz')] or [a['browser_download_url'] for a in assets if a['name'].startswith('iPhoneOS15.') and a['name'].endswith('.sdk.tar.xz')]; print(matches[0])")
-            curl -fsSL "$SDK_URL" -o "$THEOS_DIR/sdks/sdk.tar.xz"
+          mkdir -p "$THEOS_DIR/toolchain" "$THEOS_DIR/sdks"
+          echo "Downloading Linux iOS LLVM Toolchain..."
+          curl -fsSL "https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz" \
+            | tar -xJf - -C "$THEOS_DIR/toolchain/"
+
+          echo "Installing Patched iOS SDK..."
+          if ! "$THEOS_DIR/bin/install-sdk" latest; then
+            SDK_URL="https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz"
+            curl -fsSL "$SDK_URL" | tar -xJf - -C "$THEOS_DIR/sdks/"
           fi
 
-          tar -xf "$THEOS_DIR/sdks/sdk.tar.xz" -C "$THEOS_DIR/sdks/"
-          rm -f "$THEOS_DIR/sdks/sdk.tar.xz"
+          ls -la "$THEOS_DIR/toolchain/linux/iphone/bin" | head -n 20
           ls -la "$THEOS_DIR/sdks"
 
       - name: Build Rootless Package (.deb)
