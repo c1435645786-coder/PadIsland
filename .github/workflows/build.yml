@@ -62,11 +62,15 @@ jobs:
           CONTENTS=$(dpkg-deb -c "$DEB_FILE")
           echo "$CONTENTS"
 
-          echo "$CONTENTS" | grep -q "var/jb/Library/MobileSubstrate/DynamicLibraries/PadIsland.dylib"
-          echo "$CONTENTS" | grep -q "var/jb/Library/MobileSubstrate/DynamicLibraries/PadIsland.plist"
-          echo "$CONTENTS" | grep -q "var/jb/Library/PreferenceBundles/PadIslandPrefs.bundle"
-          echo "$CONTENTS" | grep -q "var/jb/Library/PreferenceLoader/Preferences/PadIslandPrefs.plist"
-          echo "All required rootless paths verified!"
+          echo "$CONTENTS" | grep -Eq " (\./)?var/jb/Library/MobileSubstrate/DynamicLibraries/PadIsland\.dylib$"
+          echo "$CONTENTS" | grep -Eq " (\./)?var/jb/Library/MobileSubstrate/DynamicLibraries/PadIsland\.plist$"
+          echo "$CONTENTS" | grep -Eq " (\./)?var/jb/Library/PreferenceBundles/PadIslandPrefs\.bundle/$"
+          echo "$CONTENTS" | grep -Eq " (\./)?var/jb/Library/PreferenceLoader/Preferences/PadIslandPrefs\.plist$"
+          if echo "$CONTENTS" | grep -q "var/jb/var/jb"; then
+            echo "ERROR: Nested var/jb/var/jb path detected!"
+            exit 1
+          fi
+          echo "All required rootless paths verified (no nested var/jb)!"
 
       - name: Upload DEB Artifact
         uses: actions/upload-artifact@v4
