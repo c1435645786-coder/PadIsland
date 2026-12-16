@@ -2,6 +2,7 @@
 #import "PIPreferences.h"
 #import "PIMediaController.h"
 #import "PIImageColorExtractor.h"
+#import "PIAppCleaner.h"
 #import "PIIslandWindow.h"
 #import "PIIslandView.h"
 #import <CoreFoundation/CoreFoundation.h>
@@ -12,8 +13,10 @@
 @property (nonatomic, strong, nullable) PIIslandRootViewController *rootVC;
 @property (nonatomic, assign) BOOL started;
 @property (nonatomic, assign) BOOL isLockScreenVisible;
+@property (nonatomic, assign) BOOL isSwitcherVisible;
 @property (nonatomic, assign) BOOL isExpanded;
 @property (nonatomic, assign) BOOL isScrubbing;
+@property (nonatomic, assign) BOOL isShowingToast;
 @property (nonatomic, assign) NSInteger sceneRetryCount;
 
 @property (nonatomic, assign) NSUInteger lastExtractedArtworkHash;
@@ -22,9 +25,11 @@
 @property (nonatomic, strong, nullable) NSTimer *progressTimer;
 @property (nonatomic, strong, nullable) NSTimer *autoCollapseTimer;
 @property (nonatomic, strong, nullable) NSTimer *idleClockTimer;
+@property (nonatomic, strong, nullable) NSTimer *toastDismissTimer;
 @property (nonatomic, strong) NSDateFormatter *clockFormatter;
 
 - (void)syncStateAnimated:(BOOL)animated;
+- (void)syncCleanerButtonAnimated:(BOOL)animated;
 
 @end
 
@@ -37,7 +42,6 @@ static void PIPreviewDarwinCallback(CFNotificationCenterRef center,
         PIIslandManager *mgr = [PIIslandManager sharedManager];
         [[PIMediaController sharedController] toggleDemoMode];
         if ([PIMediaController sharedController].isDemoModeActive) {
-            // 预览时自动展开一下再展示，让效果一目了然
             mgr.isExpanded = YES;
             [mgr syncStateAnimated:YES];
         } else {
@@ -124,6 +128,9 @@ static void PIPreviewDarwinCallback(CFNotificationCenterRef center,
     rootVC.onBackdropTapped = ^{
         [weakSelf collapseIslandAnimated:YES];
     };
+    rootVC.onCleanerButtonTapped = ^{
+        [weakSelf performBackgroundCleanup];
+    };
     [rootVC loadViewIfNeeded];
 
     PIIslandWindow *window = [[PIIslandWindow alloc] initWithWindowScene:scene];
@@ -133,6 +140,7 @@ static void PIPreviewDarwinCallback(CFNotificationCenterRef center,
     window.userInteractionEnabled = YES;
     window.rootViewController = rootVC;
     window.islandView = rootVC.islandView;
+    window.cleanerButton = rootVC.cleanerButton;
     rootVC.islandView.delegate = self;
     window.hidden = NO;
 
@@ -147,20 +155,116 @@ static void PIPreviewDarwinCallback(CFNotificationCenterRef center,
     [media startMonitoring];
 }
 
-#pragma mark - Lock Screen & Preferences
+#pragma mark - Lock Screen, Switcher & Preferences
 
 - (void)setLockScreenVisible:(BOOL)locked {
     if (self.isLockScreenVisible == locked) return;
     self.isLockScreenVisible = locked;
-    if (locked && self.isExpanded) {
+    if (locked) {
         self.isExpanded = NO;
+        self.isSwitcherVisible = NO;
+        [self syncCleanerButtonAnimated:YES];
     }
     [self syncStateAnimated:YES];
+}
+
+- (void)setSwitcherVisibleHint:(BOOL)visible {
+    if (self.isLockScreenVisible && visible) {
+        return;
+    }
+
+    self.isSwitcherVisible = visible;
+    [self syncCleanerButtonAnimated:YES];
+
+    if (visible) {
+        // 延迟复核一次 SpringBoard 真实多任务状态，彻底杜绝按钮误残留在桌面或 App 上
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.28 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf || !strongSelf.isSwitcherVisible) return;
+            if (![[PIAppCleaner sharedCleaner] isMainSwitcherVisible]) {
+                strongSelf.isSwitcherVisible = NO;
+                [strongSelf syncCleanerButtonAnimated:YES];
+            } else {
+                // 更新一下最新卡片数量
+                [strongSelf syncCleanerButtonAnimated:NO];
+            }
+        });
+    }
+}
+
+- (void)syncCleanerButtonAnimated:(BOOL)animated {
+    if (!self.rootVC) return;
+    PIPreferences *prefs = [PIPreferences sharedPreferences];
+    BOOL shouldShow = prefs.enableSwitcherCleaner && self.isSwitcherVisible && !self.isLockScreenVisible;
+    NSInteger count = shouldShow ? [[PIAppCleaner sharedCleaner] recentAppLayoutCount] : 0;
+    [self.rootVC setCleanerButtonVisible:shouldShow appCount:count animated:animated];
+}
+
+- (void)performBackgroundCleanup {
+    PIPreferences *prefs = [PIPreferences sharedPreferences];
+    PIAppCleaner *cleaner = [PIAppCleaner sharedCleaner];
+
+    NSInteger killedCount = [cleaner killAllBackgroundAppsPreservingNowPlaying:prefs.cleanerKeepNowPlaying];
+
+    // 立即收起多任务清理按钮
+    self.isSwitcherVisible = NO;
+    [self syncCleanerButtonAnimated:YES];
+
+    // 清理后自动返回主屏幕桌面
+    if (prefs.cleanerReturnHome) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [cleaner returnToHomeScreen];
+        });
+    }
+
+    // 同步一次媒体状态（防止正在放歌的 App 被清理后封面残留）
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [[PIMediaController sharedController] refreshNowPlayingInfo];
+    });
+
+    // 灵动岛弹出丝滑果冻清理反馈胶囊
+    if (killedCount > 0) {
+        NSString *msg = [NSString stringWithFormat:@"已清理 %ld 个后台应用", (long)killedCount];
+        [self showToastMessage:msg
+                    symbolName:@"checkmark.circle.fill"
+                     tintColor:[UIColor colorWithRed:0.24 green:0.86 blue:0.56 alpha:1.0]
+                      duration:2.2];
+    } else {
+        [self showToastMessage:@"后台已清空"
+                    symbolName:@"sparkles"
+                     tintColor:[UIColor colorWithRed:0.35 green:0.78 blue:1.00 alpha:1.0]
+                      duration:1.8];
+    }
+}
+
+- (void)showToastMessage:(NSString *)text
+              symbolName:(NSString *)symbolName
+               tintColor:(UIColor *)tintColor
+                duration:(NSTimeInterval)duration {
+    if (!self.rootVC) return;
+    [self.toastDismissTimer invalidate];
+    self.toastDismissTimer = nil;
+
+    self.isExpanded = NO;
+    self.isShowingToast = YES;
+    [self.rootVC.islandView updateToastWithText:text symbolName:symbolName tintColor:tintColor];
+    [self syncStateAnimated:YES];
+
+    __weak typeof(self) weakSelf = self;
+    self.toastDismissTimer = [NSTimer scheduledTimerWithTimeInterval:duration repeats:NO block:^(NSTimer *timer) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf.isShowingToast = NO;
+        strongSelf.toastDismissTimer = nil;
+        [strongSelf syncStateAnimated:YES];
+    }];
 }
 
 - (void)handlePreferencesChanged {
     [self applyPreferencesToUI];
     [self syncStateAnimated:YES];
+    [self syncCleanerButtonAnimated:YES];
 }
 
 - (void)applyPreferencesToUI {
@@ -170,6 +274,7 @@ static void PIPreviewDarwinCallback(CFNotificationCenterRef center,
     self.rootVC.islandView.tapToExpand = prefs.tapToExpand;
     [self updateAccentColorForCurrentInfo];
     [self.rootVC updateIslandLayoutAnimated:YES];
+    [self.rootVC updateCleanerButtonLayoutAnimated:YES];
 }
 
 - (void)updateAccentColorForCurrentInfo {
@@ -210,6 +315,10 @@ static void PIPreviewDarwinCallback(CFNotificationCenterRef center,
 #pragma mark - State Machine
 
 - (PIIslandState)resolvedTargetState {
+    if (self.isShowingToast && !self.isLockScreenVisible) {
+        return PIIslandStateToast;
+    }
+
     PIPreferences *prefs = [PIPreferences sharedPreferences];
     if (!prefs.enabled) {
         return PIIslandStateHidden;
@@ -248,6 +357,9 @@ static void PIPreviewDarwinCallback(CFNotificationCenterRef center,
 
 - (void)expandIslandAnimated:(BOOL)animated {
     if (![PIMediaController sharedController].currentInfo.hasMedia) return;
+    self.isShowingToast = NO;
+    [self.toastDismissTimer invalidate];
+    self.toastDismissTimer = nil;
     self.isExpanded = YES;
     [self syncStateAnimated:animated];
 }

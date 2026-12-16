@@ -7,7 +7,8 @@ typedef NS_ENUM(NSInteger, PIIslandState) {
     PIIslandStateHidden = 0,
     PIIslandStateIdle,
     PIIslandStateCompact,
-    PIIslandStateExpanded
+    PIIslandStateExpanded,
+    PIIslandStateToast
 };
 
 @class PIIslandView;
@@ -46,6 +47,7 @@ typedef NS_ENUM(NSInteger, PIIslandState) {
 - (void)updateWithMediaInfo:(PINowPlayingInfo *)info;
 - (void)updateProgressWithElapsed:(NSTimeInterval)elapsed duration:(NSTimeInterval)duration;
 - (void)updateIdleClockText:(NSString *)clockText;
+- (void)updateToastWithText:(NSString *)text symbolName:(NSString *)symbolName tintColor:(UIColor *)tintColor;
 
 @end
 

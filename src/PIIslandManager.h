@@ -13,6 +13,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// 锁屏状态变化回调（供 Tweak Hook 或 Darwin 通知触发）
 - (void)setLockScreenVisible:(BOOL)locked;
 
+/// 多任务卡片界面显隐状态变化回调
+- (void)setSwitcherVisibleHint:(BOOL)visible;
+
+/// 触发一键清理后台软件（可在多任务按钮或快捷操作中调用）
+- (void)performBackgroundCleanup;
+
 @end
 
 NS_ASSUME_NONNULL_END

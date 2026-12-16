@@ -18,6 +18,10 @@ NSString * const kPIPrefsDidChangeLocalNotification = @"PIPreferencesDidChangeLo
 @property (nonatomic, assign, readwrite) CGFloat landscapeTopOffset;
 @property (nonatomic, assign, readwrite) CGFloat horizontalOffset;
 @property (nonatomic, assign, readwrite) CGFloat islandScale;
+@property (nonatomic, assign, readwrite) BOOL enableSwitcherCleaner;
+@property (nonatomic, assign, readwrite) BOOL cleanerKeepNowPlaying;
+@property (nonatomic, assign, readwrite) BOOL cleanerReturnHome;
+@property (nonatomic, assign, readwrite) NSInteger cleanerButtonPosition;
 @end
 
 static void PIPrefsDarwinReloadCallback(CFNotificationCenterRef center,
@@ -116,6 +120,11 @@ static void PIPrefsDarwinReloadCallback(CFNotificationCenterRef center,
     self.landscapeTopOffset = [self floatForKey:@"landscapeTopOffset" defaultValue:6.0 min:0.0 max:120.0];
     self.horizontalOffset = [self floatForKey:@"horizontalOffset" defaultValue:0.0 min:-240.0 max:240.0];
     self.islandScale = [self floatForKey:@"islandScale" defaultValue:1.0 min:0.75 max:1.40];
+
+    self.enableSwitcherCleaner = [self boolForKey:@"enableSwitcherCleaner" defaultValue:YES];
+    self.cleanerKeepNowPlaying = [self boolForKey:@"cleanerKeepNowPlaying" defaultValue:NO];
+    self.cleanerReturnHome = [self boolForKey:@"cleanerReturnHome" defaultValue:YES];
+    self.cleanerButtonPosition = [self integerForKey:@"cleanerButtonPosition" defaultValue:0];
 }
 
 - (UIColor *)fallbackAccentColor {

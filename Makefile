@@ -15,6 +15,7 @@ PadIsland_FILES = \
 	src/PIPreferences.m \
 	src/PIImageColorExtractor.m \
 	src/PIMediaController.m \
+	src/PIAppCleaner.m \
 	src/PIAudioWaveView.m \
 	src/PIIslandView.m \
 	src/PIIslandWindow.m \

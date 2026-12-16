@@ -290,6 +290,86 @@
 			<string>com.padisland.prefs/ReloadPrefs</string>
 		</dict>
 
+		<!-- 后台软件一键清理 -->
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>后台软件一键清理</string>
+			<key>footerText</key>
+			<string>双击 Home 键或四指上滑呼出后台多任务界面时，将自动浮现毛玻璃「一键清理」按钮；清理完成后顶部灵动岛会弹出果冻确认提示。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.padisland.prefs</string>
+			<key>key</key>
+			<string>enableSwitcherCleaner</string>
+			<key>label</key>
+			<string>在多任务界面显示「一键清理」</string>
+			<key>PostNotification</key>
+			<string>com.padisland.prefs/ReloadPrefs</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.padisland.prefs</string>
+			<key>key</key>
+			<string>cleanerReturnHome</string>
+			<key>label</key>
+			<string>清理完成后自动返回桌面</string>
+			<key>PostNotification</key>
+			<string>com.padisland.prefs/ReloadPrefs</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.padisland.prefs</string>
+			<key>key</key>
+			<string>cleanerKeepNowPlaying</string>
+			<key>label</key>
+			<string>清理时保留正在播放音乐的 App</string>
+			<key>PostNotification</key>
+			<string>com.padisland.prefs/ReloadPrefs</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.padisland.prefs</string>
+			<key>key</key>
+			<string>cleanerButtonPosition</string>
+			<key>label</key>
+			<string>清理按钮位置</string>
+			<key>validTitles</key>
+			<array>
+				<string>右上角（推荐）</string>
+				<string>左上角</string>
+				<string>底部居中</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+			</array>
+			<key>PostNotification</key>
+			<string>com.padisland.prefs/ReloadPrefs</string>
+		</dict>
+
 		<!-- 维护 -->
 		<dict>
 			<key>cell</key>
@@ -297,7 +377,7 @@
 			<key>label</key>
 			<string>维护与操作</string>
 			<key>footerText</key>
-			<string>PadIsland v1.0.0 · 专为 iPadOS 15 无根越狱打造</string>
+			<string>PadIsland v1.1.0 · 专为 iPadOS 15 无根越狱打造</string>
 		</dict>
 		<dict>
 			<key>cell</key>

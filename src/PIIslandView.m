@@ -22,6 +22,11 @@
 @property (nonatomic, strong) UILabel *compactTitleLabel;
 @property (nonatomic, strong) PIAudioWaveView *compactWaveView;
 
+// Toast 清理完成提示视图
+@property (nonatomic, strong) UIView *toastContainer;
+@property (nonatomic, strong) UIImageView *toastIconView;
+@property (nonatomic, strong) UILabel *toastLabel;
+
 // Expanded 展开控制视图（锁定最终目标尺寸排版，用 transform 丝滑缩放出现）
 @property (nonatomic, strong) UIView *expandedContainer;
 @property (nonatomic, strong) UIButton *expandedArtworkButton;
@@ -152,6 +157,23 @@
     _compactWaveView = [[PIAudioWaveView alloc] init];
     _compactWaveView.waveColor = _accentColor;
     [_compactContainer addSubview:_compactWaveView];
+
+    // Toast 提示胶囊内容
+    _toastContainer = [[UIView alloc] init];
+    _toastContainer.userInteractionEnabled = NO;
+    [_clipContainer addSubview:_toastContainer];
+
+    UIImageSymbolConfiguration *toastSymCfg = [UIImageSymbolConfiguration configurationWithPointSize:15.5 weight:UIImageSymbolWeightSemibold];
+    _toastIconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"checkmark.circle.fill" withConfiguration:toastSymCfg]];
+    _toastIconView.tintColor = [UIColor colorWithRed:0.24 green:0.86 blue:0.56 alpha:1.0];
+    _toastIconView.contentMode = UIViewContentModeScaleAspectFit;
+    [_toastContainer addSubview:_toastIconView];
+
+    _toastLabel = [[UILabel alloc] init];
+    _toastLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
+    _toastLabel.textColor = [UIColor whiteColor];
+    _toastLabel.text = @"已清理后台";
+    [_toastContainer addSubview:_toastLabel];
 
     // Expanded 展开控制卡片
     _expandedContainer = [[UIView alloc] init];
@@ -329,6 +351,11 @@
             CGFloat width = MIN(374.0, MAX(300.0, cw - 28.0));
             return CGSizeMake(width, 184.0);
         }
+        case PIIslandStateToast: {
+            CGFloat textW = [_toastLabel sizeThatFits:CGSizeMake(240.0, 22.0)].width;
+            CGFloat width = MIN(276.0, MAX(172.0, textW + 62.0));
+            return CGSizeMake(width, 38.0);
+        }
     }
 }
 
@@ -342,6 +369,8 @@
             return 19.0;
         case PIIslandStateExpanded:
             return 36.0;
+        case PIIslandStateToast:
+            return 19.0;
     }
 }
 
@@ -373,6 +402,17 @@
     CGFloat titleX = CGRectGetMaxX(_compactArtworkView.frame) + 10.0;
     CGFloat titleMaxW = MAX(20.0, CGRectGetMinX(_compactWaveView.frame) - titleX - 10.0);
     _compactTitleLabel.frame = CGRectMake(titleX, (compactSz.height - 20.0) * 0.5, titleMaxW, 20.0);
+
+    // 2.5 Toast 提示布局
+    CGSize toastSz = [self preferredSizeForState:PIIslandStateToast containerWidth:_lastContainerWidth];
+    _toastContainer.bounds = CGRectMake(0, 0, toastSz.width, toastSz.height);
+    CGSize toastTextSz = [_toastLabel sizeThatFits:CGSizeMake(toastSz.width - 54.0, toastSz.height)];
+    CGFloat tIcon = 18.0;
+    CGFloat tGap = 8.0;
+    CGFloat tTotalW = tIcon + tGap + toastTextSz.width;
+    CGFloat tStartX = (toastSz.width - tTotalW) * 0.5;
+    _toastIconView.frame = CGRectMake(tStartX, (toastSz.height - tIcon) * 0.5, tIcon, tIcon);
+    _toastLabel.frame = CGRectMake(tStartX + tIcon + tGap, (toastSz.height - toastTextSz.height) * 0.5, toastTextSz.width, toastTextSz.height);
 
     // 3. Expanded 固定按展开大卡片目标尺寸排版（展开/收起全程零文字抖动、零控件挤压）
     CGSize expSz = [self preferredSizeForState:PIIslandStateExpanded containerWidth:_lastContainerWidth];
@@ -428,9 +468,10 @@
 
     [self layoutFixedInternalSubtreesForContainerWidth:_lastContainerWidth];
 
-    // 将三个内容层分别优雅锚定在顶部水平中轴（展开/收起时紧贴顶边自然生长与吸回）
+    // 将四个内容层分别优雅锚定在顶部水平中轴（展开/收起时紧贴顶边自然生长与吸回）
     _idleContainer.center = CGPointMake(w * 0.5, _idleContainer.bounds.size.height * 0.5);
     _compactContainer.center = CGPointMake(w * 0.5, _compactContainer.bounds.size.height * 0.5);
+    _toastContainer.center = CGPointMake(w * 0.5, _toastContainer.bounds.size.height * 0.5);
     _expandedContainer.center = CGPointMake(w * 0.5, _expandedContainer.bounds.size.height * 0.5);
 }
 
@@ -470,6 +511,9 @@
     _compactContainer.alpha = (state == PIIslandStateCompact) ? 1.0 : 0.0;
     _compactContainer.transform = CGAffineTransformIdentity;
 
+    _toastContainer.alpha = (state == PIIslandStateToast) ? 1.0 : 0.0;
+    _toastContainer.transform = CGAffineTransformIdentity;
+
     _expandedContainer.alpha = (state == PIIslandStateExpanded) ? 1.0 : 0.0;
     _expandedContainer.transform = CGAffineTransformIdentity;
     _expandedContainer.userInteractionEnabled = (state == PIIslandStateExpanded);
@@ -495,7 +539,24 @@
     // 取消可能尚未完成的旧内容动画
     [_idleContainer.layer removeAllAnimations];
     [_compactContainer.layer removeAllAnimations];
+    [_toastContainer.layer removeAllAnimations];
     [_expandedContainer.layer removeAllAnimations];
+
+    // 0. 切入 Toast 清理完成提示态
+    if (toState == PIIslandStateToast) {
+        _toastContainer.alpha = 0.0;
+        _toastContainer.transform = CGAffineTransformMakeScale(0.84, 0.84);
+        [UIView animateWithDuration:0.12 delay:0.0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+            self.idleContainer.alpha = 0.0;
+            self.compactContainer.alpha = 0.0;
+            self.expandedContainer.alpha = 0.0;
+        } completion:nil];
+        [UIView animateWithDuration:0.38 delay:0.05 usingSpringWithDamping:0.76 initialSpringVelocity:0.45 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+            self.toastContainer.alpha = 1.0;
+            self.toastContainer.transform = CGAffineTransformIdentity;
+        } completion:nil];
+        return;
+    }
 
     // 1. 紧凑态 -> 展开态：紧凑内容快速上浮淡出；展开卡片延迟 0.07s 弹性舒展显现
     if (toState == PIIslandStateExpanded) {
@@ -509,6 +570,7 @@
             self.compactContainer.alpha = 0.0;
             self.compactContainer.transform = CGAffineTransformMakeScale(1.08, 1.08);
             self.idleContainer.alpha = 0.0;
+            self.toastContainer.alpha = 0.0;
         } completion:nil];
 
         [UIView animateWithDuration:0.46 delay:0.06 usingSpringWithDamping:0.80 initialSpringVelocity:0.35 options:UIViewAnimationOptionAllowUserInteraction animations:^{
@@ -546,12 +608,13 @@
         return;
     }
 
-    // 3. 隐藏 <-> 紧凑 / 待机：平滑果冻淡入淡出
+    // 3. 隐藏 / Toast <-> 紧凑 / 待机：平滑果冻淡入淡出
     if (toState == PIIslandStateCompact) {
         _compactContainer.alpha = 0.0;
         _compactContainer.transform = CGAffineTransformMakeScale(0.82, 0.82);
         [UIView animateWithDuration:0.14 delay:0.0 options:UIViewAnimationOptionCurveEaseOut animations:^{
             self.idleContainer.alpha = 0.0;
+            self.toastContainer.alpha = 0.0;
             self.expandedContainer.alpha = 0.0;
         } completion:nil];
         [UIView animateWithDuration:0.38 delay:0.05 usingSpringWithDamping:0.78 initialSpringVelocity:0.4 options:UIViewAnimationOptionAllowUserInteraction animations:^{
@@ -563,6 +626,7 @@
         _idleContainer.transform = CGAffineTransformMakeScale(0.84, 0.84);
         [UIView animateWithDuration:0.14 delay:0.0 options:UIViewAnimationOptionCurveEaseOut animations:^{
             self.compactContainer.alpha = 0.0;
+            self.toastContainer.alpha = 0.0;
             self.expandedContainer.alpha = 0.0;
         } completion:nil];
         [UIView animateWithDuration:0.34 delay:0.06 options:UIViewAnimationOptionCurveEaseOut animations:^{
@@ -573,6 +637,7 @@
         [UIView animateWithDuration:0.16 delay:0.0 options:UIViewAnimationOptionCurveEaseIn animations:^{
             self.idleContainer.alpha = 0.0;
             self.compactContainer.alpha = 0.0;
+            self.toastContainer.alpha = 0.0;
             self.expandedContainer.alpha = 0.0;
         } completion:nil];
     }
@@ -664,6 +729,19 @@
         _idleLabel.text = clockText;
         [self setNeedsLayout];
     }
+}
+
+- (void)updateToastWithText:(NSString *)text symbolName:(NSString *)symbolName tintColor:(UIColor *)tintColor {
+    _toastLabel.text = text.length > 0 ? text : @"已清理后台";
+    if (symbolName.length > 0) {
+        UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:15.5 weight:UIImageSymbolWeightSemibold];
+        _toastIconView.image = [UIImage systemImageNamed:symbolName withConfiguration:cfg];
+    }
+    if (tintColor) {
+        _toastIconView.tintColor = tintColor;
+    }
+    [self layoutFixedInternalSubtreesForContainerWidth:_lastContainerWidth];
+    [self setNeedsLayout];
 }
 
 - (NSString *)formatTime:(NSTimeInterval)seconds {

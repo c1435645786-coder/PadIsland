@@ -22,6 +22,12 @@ extern NSString * const kPIPrefsDidChangeLocalNotification;
 @property (nonatomic, assign, readonly) CGFloat horizontalOffset;
 @property (nonatomic, assign, readonly) CGFloat islandScale;
 
+// 后台一键清理相关设置
+@property (nonatomic, assign, readonly) BOOL enableSwitcherCleaner;
+@property (nonatomic, assign, readonly) BOOL cleanerKeepNowPlaying;
+@property (nonatomic, assign, readonly) BOOL cleanerReturnHome;
+@property (nonatomic, assign, readonly) NSInteger cleanerButtonPosition; // 0=右上角, 1=左上角, 2=底部居中
+
 + (instancetype)sharedPreferences;
 - (void)reload;
 - (UIColor *)fallbackAccentColor;

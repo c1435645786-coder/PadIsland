@@ -72,7 +72,8 @@ static NSString * const kPIPrefsTogglePreviewNotification = @"com.padisland.pref
         NSArray<NSString *> *keys = @[
             @"enabled", @"hideWhenIdle", @"hideOnLockScreen", @"tapToExpand",
             @"dynamicArtworkColor", @"accentColorIndex", @"autoCollapseSeconds",
-            @"portraitTopOffset", @"landscapeTopOffset", @"horizontalOffset", @"islandScale"
+            @"portraitTopOffset", @"landscapeTopOffset", @"horizontalOffset", @"islandScale",
+            @"enableSwitcherCleaner", @"cleanerKeepNowPlaying", @"cleanerReturnHome", @"cleanerButtonPosition"
         ];
         for (NSString *key in keys) {
             CFPreferencesSetAppValue((__bridge CFStringRef)key, NULL, (__bridge CFStringRef)kPIPrefsDomain);
