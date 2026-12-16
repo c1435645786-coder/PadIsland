@@ -64,7 +64,7 @@ jobs:
 
           echo "$CONTENTS" | grep -Eq " (\./)?var/jb/Library/MobileSubstrate/DynamicLibraries/PadIsland\.dylib$"
           echo "$CONTENTS" | grep -Eq " (\./)?var/jb/Library/MobileSubstrate/DynamicLibraries/PadIsland\.plist$"
-          echo "$CONTENTS" | grep -Eq " (\./)?var/jb/Library/PreferenceBundles/PadIslandPrefs\.bundle/$"
+          echo "$CONTENTS" | grep -Eq " (\./)?var/jb/Library/PreferenceBundles/PadIslandPrefs\.bundle/PadIslandPrefs$"
           echo "$CONTENTS" | grep -Eq " (\./)?var/jb/Library/PreferenceLoader/Preferences/PadIslandPrefs\.plist$"
           if echo "$CONTENTS" | grep -q "var/jb/var/jb"; then
             echo "ERROR: Nested var/jb/var/jb path detected!"
